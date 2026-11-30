@@ -1,0 +1,29 @@
+# Photo Booth 📸
+
+A browser photo booth that takes your picture with hand gestures — no buttons needed.
+
+- 👌 **OK sign** (hold half a second) → 3-2-1 countdown → photo
+- ⏎ **Enter** → same thing
+- 👎 **Thumbs down** (hold half a second) → delete the last photo
+- Every photo is a portrait card with the committee logos, a date/time ribbon and a soft frame
+- A photo board shows everything taken; click a photo to open or download it
+- **Collage** button builds one big poster of all photos with a logo in the middle
+
+Everything runs locally in the browser (camera frames never leave your device).
+Hand tracking uses [MediaPipe](https://developers.google.com/mediapipe) loaded from a CDN, so the first load needs internet.
+
+## Reuse it for another event
+
+Edit [`config.js`](config.js): title, brand colour and logo file names (put your logo files next to it).
+Logos can also be swapped from the ⚙️ settings panel in the page.
+
+The IT Team logo at the top-left is intentionally fixed.
+
+## Run locally
+
+```bash
+python3 -m http.server 8765
+# open http://localhost:8765
+```
+
+The camera needs `https://` or `localhost`.

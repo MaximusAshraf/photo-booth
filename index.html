@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gesture Booth</title>
+<link href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@600&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#faf6f3; --card:#ffffff; --fg:#3a0f08; --mut:#8a6a62; --acc:#5a180d; --bar:#f6d8cd; --ok:#22c55e; --bad:#ef2b2b; --line:#ecdcd5; --H:calc(100vh - 96px); }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font-family:-apple-system, "SF Arabic", system-ui, sans-serif; }
+  header { padding:12px 24px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  h1 { font-size:20px; margin:0; color:var(--acc); }
+  header img { height:52px; }
+  .spacer { flex:1; }
+  main { display:grid; grid-template-columns:auto 1fr; gap:22px; padding:0 24px 20px; align-items:start; }
+  @media (max-width:1000px){ main{ grid-template-columns:1fr; } .stage{ width:min(100%,480px) !important; height:auto !important; aspect-ratio:2/3; } .boardwrap{ height:auto !important; min-height:320px; } }
+
+  /* portrait stage = exactly what the printed card will look like */
+  .stage { position:relative; background:#fff; border-radius:18px; overflow:hidden; width:max(320px, calc(var(--H) * 2 / 3)); height:max(480px, var(--H)); border:1px solid var(--line); box-shadow:0 18px 50px #5a180d30, 0 3px 10px #5a180d1a; }
+  #live { position:absolute; inset:0; width:100%; height:100%; }
+  video { position:absolute; width:2px; height:2px; opacity:0; pointer-events:none; }
+  #count { color:var(--acc); position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:240px; font-weight:800; -webkit-text-stroke:8px #fff; paint-order:stroke fill; pointer-events:none; }
+  #flash { position:absolute; inset:0; background:#000; opacity:0; pointer-events:none; }
+  #status { position:absolute; bottom:11.5%; left:50%; transform:translateX(-50%); width:max-content; max-width:80%; background:#000b; color:#fff; padding:8px 14px; border-radius:12px; font-size:14px; display:flex; gap:10px; text-align:center; }
+  #bar { position:absolute; top:0; left:0; height:10px; background:var(--bar); width:0; }
+
+  /* photo board */
+  .boardwrap { position:relative; height:max(480px, var(--H)); display:flex; flex-direction:column; border-radius:18px; border:1px solid var(--line); overflow:hidden;
+    background-color:#fffaf6; background-image:radial-gradient(#e8d8cf 1.3px, transparent 1.3px); background-size:22px 22px; }
+  .bhead { display:flex; align-items:center; justify-content:space-between; padding:14px 22px; background:#fffaf6ee; border-bottom:1px solid var(--line); }
+  .bhead h2 { margin:0; font-size:17px; color:var(--acc); }
+  #board { flex:1; overflow:auto; padding:26px 24px; display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:26px; align-content:start; }
+  #empty { position:absolute; inset:60px 0 0; display:flex; align-items:center; justify-content:center; color:var(--mut); font-size:17px; pointer-events:none; }
+  .th { position:relative; cursor:pointer; transform:rotate(var(--r,0deg)); transition:transform .2s; }
+  .th:hover { transform:rotate(0) scale(1.05); z-index:2; }
+  .th img { width:100%; display:block; border-radius:6px; }
+  .th .x { position:absolute; top:6px; inset-inline-start:6px; width:24px; height:24px; padding:0; border-radius:50%; background:#000a; color:#fff; font-size:11px; line-height:24px; opacity:0; transition:opacity .15s; }
+  .th:hover .x { opacity:1; }
+  .th.new { animation:drop .7s cubic-bezier(.2,.9,.3,1.15); }
+  @keyframes drop { from { opacity:0; transform:translate(-120px,-30px) scale(1.35) rotate(-10deg); } }
+  .gone { animation:gone .35s forwards; }
+  @keyframes gone { to { opacity:0; transform:scale(.6) rotate(-6deg); } }
+
+  /* lightbox */
+  #lb { position:fixed; inset:0; background:#2a0a05d9; display:none; align-items:center; justify-content:center; flex-direction:column; gap:16px; z-index:30; }
+  #lb.open { display:flex; }
+  #latest { max-height:80vh; max-width:90vw; border-radius:10px; box-shadow:0 20px 60px #0008; }
+
+  /* settings popover */
+  #settings { position:fixed; top:80px; inset-inline-end:24px; width:340px; z-index:20; box-shadow:0 16px 44px #0003; display:none; }
+  #settings.open { display:block; }
+
+  .panel { background:var(--card); border-radius:16px; padding:16px; border:1px solid var(--line); }
+  .panel h2 { font-size:15px; margin:0 0 10px; color:var(--mut); font-weight:600; }
+  button { background:#f1e6e0; color:var(--fg); border:0; padding:9px 14px; border-radius:10px; font-size:14px; cursor:pointer; }
+  button:hover { background:#e7d6cd; }
+  button.primary { background:var(--acc); color:#fff; font-weight:700; }
+  button.primary:hover { filter:brightness(1.25); }
+  button.danger { background:#fbe3e0; color:#a11; }
+  button.danger:hover { background:#f6cfca; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
+  .help { font-size:14px; line-height:1.9; color:var(--mut); }
+  .help b { color:var(--fg); }
+  #meter { height:8px; background:#efe3dd; border-radius:4px; overflow:hidden; }
+  #meterFill { height:100%; width:0; background:var(--acc); transition:width .05s; }
+  .logoRow { display:flex; align-items:center; gap:8px; margin:6px 0; font-size:13px; color:var(--mut); }
+  .logoRow span { width:78px; flex:none; }
+  .logoRow input { flex:1; min-width:0; font-size:12px; }
+  select { flex:1; min-width:0; padding:6px 8px; border-radius:8px; border:1px solid var(--line); background:#fff; color:var(--fg); font-size:13px; }
+  label { font-size:13px; color:var(--mut); display:flex; align-items:center; gap:8px; }
+  input[type=range]{ flex:1; }
+</style>
+</head>
+<body>
+<header>
+  <img id="hLogoR" alt="logo">
+  <img id="hLogoL" alt="logo">
+  <h1 id="title">📸 Gesture Booth</h1>
+  <button id="startBtn" class="primary">شغّل الكاميرا</button>
+  <button id="settingsBtn">⚙️ الأوامر والإعدادات</button>
+  <span id="loadMsg" style="color:var(--mut);font-size:14px"></span>
+  <span class="spacer"></span>
+  <img id="hLogoT" src="logo-it.png" alt="IT Team" title="IT Team — لجنة جمعة / أسقفية الشباب"><!-- fixed credit logo: made by the IT team, not configurable -->
+</header>
+
+<div id="settings" class="panel">
+  <h2>الأوامر</h2>
+  <div class="help">
+    👌 <b>علامة OK</b> (نص ثانية، الشريط أخضر) ← عدّاد 3 ثم تصوير<br>
+    ⏎ <b>Enter</b> ← نفس الحاجة (عدّاد ثم تصوير)<br>
+    👎 <b>Thumb down</b> (نص ثانية، الشريط أحمر) ← مسح آخر صورة
+  </div>
+  <div class="row" style="margin-top:12px">
+    <button id="manualShot">صوّر يدويًا</button>
+    <button id="manualDel">امسح آخر صورة</button>
+  </div>
+  <label style="margin-bottom:8px"><input type="checkbox" id="gestOn" checked> تفعيل الإيماءات (OK / 👎)</label>
+  <h2 style="margin-top:14px">اللوجوهات</h2>
+  <div class="logoRow"><span>شمال الصورة</span><input type="file" accept="image/*" data-logo="left"></div>
+  <div class="logoRow"><span>يمين الصورة</span><input type="file" accept="image/*" data-logo="right"></div>
+  <div class="logoRow"><span>نص الكولاج</span><input type="file" accept="image/*" data-logo="center"></div>
+  <button id="logoReset" style="margin-top:6px">رجّع اللوجوهات الأصلية</button>
+  <h2 style="margin-top:14px">المظهر</h2>
+  <label style="margin-bottom:8px">لون الموقع من:
+    <select id="colorFrom">
+      <option value="config">اللون الأصلي</option>
+      <option value="left">لوجو شمال الصورة</option>
+      <option value="right">لوجو يمين الصورة</option>
+      <option value="center">لوجو نص الكولاج</option>
+    </select>
+  </label>
+  <label style="margin-bottom:6px"><input type="checkbox" id="showLeft" checked> إظهار لوجو شمال الصورة</label>
+  <label><input type="checkbox" id="showRight" checked> إظهار لوجو يمين الصورة</label>
+</div>
+
+<main>
+  <section>
+    <div class="stage">
+      <canvas id="live"></canvas>
+      <video id="video" playsinline muted></video>
+      <div id="bar"></div>
+      <div id="count"></div>
+      <div id="flash"></div>
+      <div id="status"><span id="statusText">اضغط "شغّل الكاميرا"</span><span id="statusGesture"></span></div>
+    </div>
+  </section>
+
+  <section class="boardwrap">
+    <div class="bhead">
+      <h2>🖼️ لوحة الصور · <span id="n">0</span></h2>
+      <div class="row" style="margin:0">
+        <button id="collageBtn" class="primary" style="display:none">🧩 كولاج بكل الصور</button>
+        <button id="clearAll" class="danger" style="display:none">مسح الكل</button>
+      </div>
+    </div>
+    <div id="empty">الصور اللي بتتصوّر هتظهر هنا 📸</div>
+    <div id="board"></div>
+  </section>
+</main>
+
+<div id="lb">
+  <img id="latest" alt="">
+  <div class="row">
+    <button id="dl" class="primary">تحميل</button>
+    <button id="delSel" class="danger">مسح</button>
+    <button id="lbClose">إغلاق</button>
+  </div>
+</div>
+
+<script type="module">
+import { GestureRecognizer, ImageSegmenter, FilesetResolver, DrawingUtils } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+import CONFIG from "./config.js";
+
+const $ = id => document.getElementById(id);
+
+// ---- branding (config.js) ----
+let BRAND = CONFIG.brandColor || "#5a180d";
+const mix = (hex, to, t) => { const n = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), a = n(hex), b = n(to);
+  return "#" + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, "0")).join(""); };
+function setTheme(hex) {
+  BRAND = hex; const r = document.documentElement.style;
+  r.setProperty("--acc", hex); r.setProperty("--bar", mix(hex, "#ffffff", 0.82)); r.setProperty("--fg", mix(hex, "#000000", 0.55));
+}
+setTheme(BRAND);
+document.title = CONFIG.title || "Gesture Booth";
+$("title").textContent = "📸 " + document.title;
+const video = $("video"), live = $("live"), lctx = live.getContext("2d");
+const photos = []; // dataURLs of the finished 1200x1800 cards
+let recognizer, segmenter, drawing, running = false;
+
+// ---- card layout (portrait 2:3, like a 4x6 print) ----
+const W = 1200, H = 1800, INSET = 40, LOGO = 250;
+const AX = INSET, AY = INSET, AW = W - 2 * INSET, AH = H - 2 * INSET; // the photo fills the whole card
+const LIVE_SCALE = 0.5;
+live.width = W * LIVE_SCALE; live.height = H * LIVE_SCALE;
+
+const fmtDate = new Intl.DateTimeFormat("ar-EG", { day: "numeric", month: "long", year: "numeric" });
+const fmtTime = new Intl.DateTimeFormat("ar-EG", { hour: "numeric", minute: "2-digit", hour12: true });
+const stampStr = () => { const d = new Date(); return `${fmtDate.format(d)}  •  ${fmtTime.format(d)}`; };
+function rrect(x, X, Y, w, h, r) {
+  x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r);
+  x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath();
+}
+// ---- preferences (remembered in this browser): site colour from a logo, hide logos ----
+let prefs = { colorFrom: "config", hideLeft: false, hideRight: false };
+try { Object.assign(prefs, JSON.parse(localStorage.getItem("booth.prefs") || "{}")); } catch {}
+const savePrefs = () => { try { localStorage.setItem("booth.prefs", JSON.stringify(prefs)); } catch {} };
+
+function dominantColor(img) {                       // most common saturated colour of a logo, darkened so white text stays readable
+  const S = 64, c = document.createElement("canvas"); c.width = c.height = S;
+  const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img, 0, 0, S, S);
+  const d = x.getImageData(0, 0, S, S).data, bins = new Map();
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 200) continue;
+    const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b), sat = mx ? (mx - Math.min(r, g, b)) / mx : 0;
+    if (sat < 0.2 || mx < 40) continue;              // skip white / grey / black
+    const k = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5), e = bins.get(k) || { n: 0, r: 0, g: 0, b: 0 };
+    e.n++; e.r += r; e.g += g; e.b += b; bins.set(k, e);
+  }
+  let best = null; for (const e of bins.values()) if (!best || e.n > best.n) best = e;
+  if (!best) return null;
+  let [r, g, b] = [best.r, best.g, best.b].map(v => v / best.n);
+  while (0.299 * r + 0.587 * g + 0.114 * b > 105) { r *= 0.92; g *= 0.92; b *= 0.92; }
+  return "#" + [r, g, b].map(v => Math.round(v).toString(16).padStart(2, "0")).join("");
+}
+function applyColorPref() {
+  let hex = CONFIG.brandColor || "#5a180d";
+  if (prefs.colorFrom !== "config") { const im = logos[prefs.colorFrom]; if (im?.naturalWidth) { try { hex = dominantColor(im) || hex; } catch (e) { console.warn(e); } } }
+  setTheme(hex); if (!running) renderCard(lctx, LIVE_SCALE);
+}
+function applyVisibility() {
+  $("hLogoL").style.display = prefs.hideLeft ? "none" : "";
+  $("hLogoR").style.display = prefs.hideRight ? "none" : "";
+  if (!running) renderCard(lctx, LIVE_SCALE);
+}
+
+// ---- logos: from config.js, swappable from ⚙️ settings (uploads are remembered in this browser) ----
+const logos = { left: new Image(), right: new Image(), center: new Image() };
+const logoA = logos.left, logoB = logos.right, logoC = logos.center;   // A = top-left, B = top-right, C = collage center
+let savedLogos = {};
+try { savedLogos = JSON.parse(localStorage.getItem("booth.logos") || "{}"); } catch {}
+const logoSrc = slot => savedLogos[slot] || CONFIG.logos?.[slot] || (slot === "center" ? logoSrc("left") : "");
+function applyLogo(slot) {
+  const src = logoSrc(slot), im = logos[slot];
+  im.onload = () => { if (prefs.colorFrom === slot) applyColorPref(); else if (!running) renderCard(lctx, LIVE_SCALE); };
+  im.src = src;
+  if (slot === "left") $("hLogoL").src = src;
+  if (slot === "right") $("hLogoR").src = src;
+}
+["left", "right", "center"].forEach(applyLogo);
+async function fileToLogo(file) {                       // downscale to <=800px PNG so it stays small
+  const u = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = u; });
+    const w0 = img.naturalWidth || 800, h0 = img.naturalHeight || 800, k = Math.min(1, 800 / Math.max(w0, h0));
+    const c = document.createElement("canvas"); c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/png");
+  } finally { URL.revokeObjectURL(u); }
+}
+document.querySelectorAll("[data-logo]").forEach(inp => inp.onchange = async () => {
+  const f = inp.files[0]; if (!f) return;
+  try {
+    const slot = inp.dataset.logo; savedLogos[slot] = await fileToLogo(f);
+    try { localStorage.setItem("booth.logos", JSON.stringify(savedLogos)); } catch {}
+    applyLogo(slot); if (slot === "left") applyLogo("center");
+  } catch (e) { console.error(e); setStatus("اللوجو ده مش اتفتح"); }
+});
+$("logoReset").onclick = () => {
+  savedLogos = {}; try { localStorage.removeItem("booth.logos"); } catch {}
+  document.querySelectorAll("[data-logo]").forEach(i => i.value = "");
+  ["left", "right", "center"].forEach(applyLogo);
+};
+$("colorFrom").value = prefs.colorFrom; $("showLeft").checked = !prefs.hideLeft; $("showRight").checked = !prefs.hideRight;
+$("colorFrom").onchange = () => { prefs.colorFrom = $("colorFrom").value; savePrefs(); applyColorPref(); };
+$("showLeft").onchange = () => { prefs.hideLeft = !$("showLeft").checked; savePrefs(); applyVisibility(); };
+$("showRight").onchange = () => { prefs.hideRight = !$("showRight").checked; savePrefs(); applyVisibility(); };
+applyVisibility();
+
+// logo with a white outline + soft shadow (built once per logo) so it stays readable on top of a photo
+const stickers = new Map();
+function getSticker(img, L) {
+  if (stickers.has(img.src)) return stickers.get(img.src);
+  const R = 2, l = L * R, o = Math.max(6, l * 0.035), pad = Math.ceil(o * 2 + l * 0.14), S = Math.round(l + 2 * pad);
+  const mk = () => { const c = document.createElement("canvas"); c.width = c.height = S; return c; };
+  const sil = mk(), sx = sil.getContext("2d");
+  const fr = Math.min(l / img.naturalWidth, l / img.naturalHeight), dw = img.naturalWidth * fr, dh = img.naturalHeight * fr, dx = pad + (l - dw) / 2, dy = pad + (l - dh) / 2;
+  sx.drawImage(img, dx, dy, dw, dh); sx.globalCompositeOperation = "source-in"; sx.fillStyle = "#fff"; sx.fillRect(0, 0, S, S);
+  const t = mk(), tx = t.getContext("2d");
+  for (let a = 0; a < 24; a++) tx.drawImage(sil, Math.cos(a / 24 * 2 * Math.PI) * o, Math.sin(a / 24 * 2 * Math.PI) * o);
+  tx.drawImage(img, dx, dy, dw, dh);
+  const f = mk(), fx = f.getContext("2d");
+  fx.shadowColor = "rgba(0,0,0,.4)"; fx.shadowBlur = l * 0.05; fx.shadowOffsetY = l * 0.015; fx.drawImage(t, 0, 0);
+  const res = { c: f, pad: pad / R, size: S / R }; stickers.set(img.src, res); return res;
+}
+function drawSticker(ctx, img, bx, by, L) {
+  if (!img.naturalWidth) return;
+  const st = getSticker(img, L); ctx.drawImage(st.c, bx - st.pad, by - st.pad, st.size, st.size);
+}
+function drawContain(x, img, bx, by, bw, bh) {
+  if (!img.naturalWidth) return;
+  const r = Math.min(bw / img.naturalWidth, bh / img.naturalHeight);
+  const w = img.naturalWidth * r, h = img.naturalHeight * r;
+  x.drawImage(img, bx + (bw - w) / 2, by + (bh - h) / 2, w, h);
+}
+
+// centered crop of the camera frame with the same aspect as the person area
+function cropRect() {
+  const vw = video.videoWidth, vh = video.videoHeight, a = AW / AH;
+  let cw, ch;
+  if (vw / vh >= a) { ch = vh; cw = vh * a; } else { cw = vw; ch = vw / a; }
+  return { cx: (vw - cw) / 2, cy: (vh - ch) / 2, cw, ch };
+}
+
+// ---- background removal (runs once, after the photo is taken) ----
+const sc = document.createElement("canvas"); sc.width = 576; sc.height = Math.round(576 * AH / AW);
+const sctx = sc.getContext("2d");
+const mc = document.createElement("canvas"); mc.width = sc.width; mc.height = sc.height;
+const mctx = mc.getContext("2d");
+let mdata = mctx.createImageData(mc.width, mc.height), hasMask = false;
+const pc = document.createElement("canvas"), pctx = pc.getContext("2d"); // person layer
+
+function computeMask() {
+  hasMask = false;
+  if (!segmenter) return;
+  try {
+    const r = cropRect();
+    sctx.save(); sctx.translate(sc.width, 0); sctx.scale(-1, 1);
+    sctx.drawImage(video, r.cx, r.cy, r.cw, r.ch, 0, 0, sc.width, sc.height); sctx.restore();
+    const res = segmenter.segment(sc);
+    const m = res.confidenceMasks[0];                 // class 0 = background
+    const bg = m.getAsFloat32Array();
+    if (mdata.width !== m.width || mdata.height !== m.height) {
+      mc.width = m.width; mc.height = m.height; mdata = mctx.createImageData(m.width, m.height);
+    }
+    const d = mdata.data;
+    for (let i = 0; i < bg.length; i++) {
+      const p = 1 - bg[i];                            // person probability
+      d[i * 4 + 3] = 255 * Math.max(0, Math.min(1, (p - 0.35) / 0.3)); // soft edge
+    }
+    mctx.putImageData(mdata, 0, 0);
+    res.close?.(); hasMask = true;
+  } catch (e) { console.warn("segmentation failed, disabling", e); segmenter = null; hasMask = false; }
+}
+
+// Draws the whole card. Live preview (scale .5) shows the raw camera; the saved photo (scale 1) has the background removed.
+function renderCard(ctx, s, useMask = false) {
+  ctx.save(); ctx.scale(s, s);
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  if (video.videoWidth) {
+    const r = cropRect(), pw = Math.round(AW * s), ph = Math.round(AH * s);
+    if (pc.width !== pw || pc.height !== ph) { pc.width = pw; pc.height = ph; }
+    pctx.globalCompositeOperation = "source-over"; pctx.clearRect(0, 0, pw, ph);
+    pctx.save(); pctx.translate(pw, 0); pctx.scale(-1, 1);              // mirror like a mirror
+    pctx.drawImage(video, r.cx, r.cy, r.cw, r.ch, 0, 0, pw, ph); pctx.restore();
+    if (useMask && hasMask) {
+      pctx.globalCompositeOperation = "destination-in";
+      pctx.drawImage(mc, 0, 0, pw, ph);
+      pctx.globalCompositeOperation = "source-over";
+    }
+    ctx.save(); rrect(ctx, INSET, INSET, W - 2 * INSET, H - 2 * INSET, 22); ctx.clip();   // keep the person inside the rounded frame
+    ctx.drawImage(pc, 0, 0, pw, ph, AX, AY, AW, AH); ctx.restore();
+  }
+  if (!video.videoWidth) { ctx.fillStyle = "#efe3dd"; rrect(ctx, INSET, INSET, W - 2 * INSET, H - 2 * INSET, 22); ctx.fill(); }  // idle placeholder
+  // logos on top of the photo
+  if (!prefs.hideLeft) drawSticker(ctx, logoA, INSET + 30, INSET + 30, 230);            // لجنة جمعة: top-left
+  if (!prefs.hideRight) drawSticker(ctx, logoB, W - INSET - 30 - 230, INSET + 30, 230);  // أسقفية الشباب: top-right
+  // date ribbon along the bottom
+  const RH = 120, RY = H - INSET - RH;
+  ctx.save(); rrect(ctx, INSET, INSET, W - 2 * INSET, H - 2 * INSET, 22); ctx.clip();
+  ctx.fillStyle = BRAND; ctx.fillRect(INSET, RY, W - 2 * INSET, RH);
+  ctx.fillStyle = "rgba(255,255,255,.35)"; ctx.fillRect(INSET, RY + 8, W - 2 * INSET, 2); ctx.fillRect(INSET, RY + RH - 10, W - 2 * INSET, 2);
+  ctx.fillStyle = "#fff"; ctx.font = "600 58px 'Reem Kufi', -apple-system, 'SF Arabic', sans-serif";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(stampStr(), W / 2, RY + RH / 2 + 2);
+  ctx.restore();
+  ctx.strokeStyle = BRAND; ctx.lineWidth = 8;                         // printed-frame line
+  rrect(ctx, INSET, INSET, W - 2 * INSET, H - 2 * INSET, 22); ctx.stroke();
+  ctx.restore();
+}
+renderCard(lctx, LIVE_SCALE);
+
+function drawHand(lm) {
+  const r = cropRect(), vw = video.videoWidth, vh = video.videoHeight;
+  const pts = lm.map(p => ({
+    x: (AX + (((vw - p.x * vw) - r.cx) / r.cw) * AW) / W,
+    y: (AY + ((p.y * vh - r.cy) / r.ch) * AH) / H, z: 0 }));
+  drawing.drawConnectors(pts, GestureRecognizer.HAND_CONNECTIONS, { color: BRAND, lineWidth: 3 });
+  drawing.drawLandmarks(pts, { color: "#ef8a73", radius: 3 });
+}
+
+// ---- state machine ----
+const HOLD_OK_MS = 500, HOLD_DEL_MS = 500, COUNT_FROM = 3, COOLDOWN_MS = 2000;
+let okSince = 0, delSince = 0, counting = false, cooldownUntil = 0, lastHandSeen = 0;
+
+const setStatus = (t, g = "") => { $("statusText").textContent = t; $("statusGesture").textContent = g; };
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+function isOK(lm) {
+  const size = dist(lm[0], lm[9]);
+  if (!size) return false;
+  const pinch = dist(lm[4], lm[8]) < 0.38 * size;
+  const ext = (tip, pip) => dist(lm[tip], lm[0]) > dist(lm[pip], lm[0]) * 1.1;
+  return pinch && ext(12, 10) && ext(16, 14) && ext(20, 18);
+}
+
+async function start() {
+  $("startBtn").disabled = true;
+  $("loadMsg").textContent = "بحمّل النماذج…";
+  try {
+    await document.fonts.load("600 58px 'Reem Kufi'", "٣٠ نوفمبر").catch(() => {});
+    const fileset = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+    recognizer = await GestureRecognizer.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task", delegate: "GPU" },
+      runningMode: "VIDEO", numHands: 1
+    });
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: "user" }
+    });
+    video.srcObject = stream; await video.play();
+    drawing = new DrawingUtils(lctx);
+    $("loadMsg").textContent = "";
+    running = true; setStatus("جاهز — اعمل علامة OK 👌");
+    requestAnimationFrame(loop);
+  } catch (e) {
+    console.error(e);
+    $("loadMsg").textContent = "خطأ: " + e.message;
+    $("startBtn").disabled = false;
+  }
+}
+
+function loop() {
+  if (!running) return;
+  const now = performance.now();
+  const res = recognizer.recognizeForVideo(video, now);
+  renderCard(lctx, LIVE_SCALE);
+
+  let g = "";
+  const lm = res.landmarks?.[0];
+  if (lm) {
+    lastHandSeen = now;
+    drawHand(lm);
+    g = res.gestures?.[0]?.[0]?.categoryName || "";
+  }
+
+  if ($("gestOn").checked && !counting && now > cooldownUntil) {
+    // OK -> capture
+    if (lm && isOK(lm)) {
+      okSince ||= now;
+      const p = Math.min(1, (now - okSince) / HOLD_OK_MS);
+      $("bar").style.width = p * 100 + "%";
+      $("bar").style.background = "var(--ok)";
+      setStatus("👌 ثبّت…", "");
+      if (p >= 1) { okSince = 0; startCountdown(); }
+    } else { okSince = 0; }
+
+    // Thumb down -> delete
+    if (lm && g === "Thumb_Down" && res.gestures[0][0].score > 0.6) {
+      delSince ||= now;
+      const p = Math.min(1, (now - delSince) / HOLD_DEL_MS);
+      $("bar").style.width = p * 100 + "%";
+      $("bar").style.background = "var(--bad)";
+      setStatus("👎 ثبّت للمسح…");
+      if (p >= 1) { delSince = 0; deleteLast(); cooldownUntil = now + 1200; }
+    } else { delSince = 0; }
+
+    if (!okSince && !delSince) { $("bar").style.width = 0; setStatus("جاهز — 👌 للتصوير", g); }
+  }
+  requestAnimationFrame(loop);
+}
+
+function startCountdown() {
+  counting = true; let n = COUNT_FROM;
+  $("bar").style.width = 0;
+  const tick = () => {
+    if (n > 0) { $("count").textContent = n--; setStatus("نزّل إيدك… 🙂"); setTimeout(tick, 1000); }
+    else {
+      $("count").textContent = "";
+      capture().catch(e => { console.error(e); setStatus("حصل خطأ في التصوير"); })
+        .finally(() => { counting = false; cooldownUntil = performance.now() + COOLDOWN_MS; });
+    }
+  };
+  tick();
+}
+
+// the saved photo: the card lying on a soft warm surface with a light drop shadow
+function framePrint(card) {
+  const M = 90, c = document.createElement("canvas"); c.width = W + 2 * M; c.height = H + 2 * M;
+  const x = c.getContext("2d");
+  const g = x.createLinearGradient(0, 0, 0, c.height); g.addColorStop(0, "#f5eee9"); g.addColorStop(1, "#e8ddd5");
+  x.fillStyle = g; x.fillRect(0, 0, c.width, c.height);
+  x.save(); x.shadowColor = "rgba(58,15,8,.30)"; x.shadowBlur = 55; x.shadowOffsetY = 20;
+  x.fillStyle = "#fff"; rrect(x, M, M, W, H, 26); x.fill(); x.restore();
+  x.save(); rrect(x, M, M, W, H, 26); x.clip(); x.drawImage(card, M, M); x.restore();
+  return c;
+}
+async function capture() {
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  renderCard(c.getContext("2d"), 1, false);
+  photos.push(framePrint(c).toDataURL("image/jpeg", 0.93)); sel = photos.length - 1; justAdded = sel;
+  const f = $("flash"); f.style.transition = "none"; f.style.opacity = .6;
+  requestAnimationFrame(() => { f.style.transition = "opacity .4s"; f.style.opacity = 0; });
+  render(); setStatus("📸 تم التصوير!");
+}
+
+let sel = -1, justAdded = -1;   // sel = photo opened in the lightbox
+const pending = new Set();
+function deleteLast() { deletePhoto(photos.length - 1); }   // used by the gestures
+function deletePhoto(i) {
+  if (i < 0 || i >= photos.length) { setStatus("مفيش صور تتمسح"); return; }
+  if (pending.has(i)) return; pending.add(i);
+  document.querySelector(`#board [data-i="${i}"]`)?.classList.add("gone");
+  setTimeout(() => {
+    pending.delete(i); photos.splice(i, 1);
+    if (sel === i) sel = Math.min(i, photos.length - 1); else if (sel > i) sel--;
+    render();
+  }, 350);
+  setStatus("🗑️ اتمسحت");
+}
+
+const rot = i => (((i * 37) % 7) - 3) * 0.6;   // tiny pinned-on-the-wall tilt
+function render() {
+  $("n").textContent = photos.length;
+  if (sel >= photos.length) sel = photos.length - 1;
+  $("empty").style.display = photos.length ? "none" : "flex";
+  $("clearAll").style.display = $("collageBtn").style.display = photos.length ? "inline-block" : "none";
+  if (!photos.length) closeLB(); else if ($("lb").classList.contains("open") && lbMode === "photo") { lbUrl = photos[sel]; $("latest").src = lbUrl; }
+  $("board").innerHTML = photos.map((p, i) =>
+    `<div class="th${i === justAdded ? " new" : ""}" data-i="${i}" style="--r:${rot(i)}deg"><img src="${p}"><button class="x" data-x="${i}" title="مسح">✕</button></div>`).reverse().join("");
+  justAdded = -1;
+}
+
+let lbMode = "photo", lbUrl = "", lbName = "";
+function openLB() {
+  if (sel < 0) return;
+  lbMode = "photo"; lbUrl = photos[sel]; lbName = `photo-${Date.now()}.jpg`;
+  $("latest").src = lbUrl; $("delSel").style.display = ""; $("lb").classList.add("open");
+}
+function closeLB() {
+  $("lb").classList.remove("open");
+  if (lbMode === "collage" && lbUrl) { URL.revokeObjectURL(lbUrl); lbUrl = ""; }
+  lbMode = "photo";
+}
+$("board").onclick = e => {
+  const x = e.target.closest("[data-x]"); if (x) { deletePhoto(+x.dataset.x); return; }
+  const t = e.target.closest("[data-i]"); if (t) { sel = +t.dataset.i; openLB(); }
+};
+$("lb").onclick = e => { if (e.target === $("lb")) closeLB(); };
+$("lbClose").onclick = closeLB;
+// ---- big collage: every photo in a grid around the لجنة جمعة logo in the middle ----
+const PHOTO_AR = 1380 / 1980;                 // saved-photo aspect (w/h)
+const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+function pickGrid(n) {
+  let best = null;
+  for (let cols = 4; cols <= 40; cols++) for (let rows = 4; rows <= 40; rows++) {
+    let bw = Math.max(2, Math.round(cols * 0.4)); if ((cols - bw) % 2) bw++;   // big logo block, centered
+    let bh = Math.max(2, Math.round(rows * 0.4)); if ((rows - bh) % 2) bh++;
+    if (bw > cols - 2 || bh > rows - 2) continue;
+    const cap = cols * rows - bw * bh; if (cap < n) continue;
+    const score = 0.5 * Math.abs(Math.log((cols * PHOTO_AR / rows) / 1.5))   // ~3:2 poster
+                + 2 * (cap - n) / cap                                         // few empty tiles
+                + 0.6 * Math.abs(Math.log(bw * PHOTO_AR / bh));               // logo block close to square
+    if (!best || score < best.score) best = { cols, rows, bw, bh, score };
+  }
+  return best;
+}
+function tinted(img, size, color) {                  // logo recolored to one flat color
+  const t = document.createElement("canvas"); t.width = t.height = size; const tx = t.getContext("2d");
+  const fr = Math.min(size / img.naturalWidth, size / img.naturalHeight), dw = img.naturalWidth * fr, dh = img.naturalHeight * fr;
+  tx.drawImage(img, (size - dw) / 2, (size - dh) / 2, dw, dh); tx.globalCompositeOperation = "source-in"; tx.fillStyle = color; tx.fillRect(0, 0, size, size);
+  return t;
+}
+function brandPanel(x, X, Y, w, h, r) {              // deep maroon panel with a soft highlight + cream inner line
+  const g = x.createLinearGradient(X, Y, X + w, Y + h); g.addColorStop(0, mix(BRAND, "#ffffff", 0.12)); g.addColorStop(1, mix(BRAND, "#000000", 0.35));
+  x.save(); x.shadowColor = "rgba(58,15,8,.35)"; x.shadowBlur = r * 1.6; x.shadowOffsetY = r * 0.5;
+  x.fillStyle = g; rrect(x, X, Y, w, h, r); x.fill(); x.restore();
+  x.save(); rrect(x, X, Y, w, h, r); x.clip();
+  const rg = x.createRadialGradient(X + w / 2, Y + h / 2, 0, X + w / 2, Y + h / 2, Math.max(w, h) * 0.6);
+  rg.addColorStop(0, "rgba(255,232,220,.22)"); rg.addColorStop(1, "rgba(255,232,220,0)");
+  x.fillStyle = rg; x.fillRect(X, Y, w, h); x.restore();
+  const ins = Math.min(w, h) * 0.045;
+  x.strokeStyle = "rgba(251,233,223,.65)"; x.lineWidth = Math.max(2, Math.min(w, h) * 0.008);
+  rrect(x, X + ins, Y + ins, w - 2 * ins, h - 2 * ins, Math.max(4, r * 0.6)); x.stroke();
+}
+async function makeCollage() {
+  const n = photos.length; if (!n) return;
+  const g = pickGrid(n); if (!g) { setStatus("الصور كتير جدًا للكولاج"); return; }
+  const btn = $("collageBtn"); btn.disabled = true; setStatus("🧩 بجهّز الكولاج…");
+  try {
+    let cw = Math.min(460, Math.floor(7000 / g.cols));
+    while (g.cols * cw * g.rows * Math.round(cw / PHOTO_AR) > 80e6) cw -= 10;   // keep the canvas a sane size
+    const ch = Math.round(cw / PHOTO_AR);
+    const c = document.createElement("canvas"); c.width = g.cols * cw; c.height = g.rows * ch;
+    const x = c.getContext("2d");
+    const bg = x.createLinearGradient(0, 0, 0, c.height); bg.addColorStop(0, "#f5eee9"); bg.addColorStop(1, "#e8ddd5");
+    x.fillStyle = bg; x.fillRect(0, 0, c.width, c.height);
+    const bx0 = (g.cols - g.bw) / 2, by0 = (g.rows - g.bh) / 2;
+    const mx = 90 / 1380 * cw, my = 90 / 1980 * ch;           // same margin the saved photos have
+    const mark = tinted(logoC, Math.round(cw * 0.5), "#fbe9df");
+    let idx = 0;
+    for (let r = 0; r < g.rows; r++) for (let col = 0; col < g.cols; col++) {
+      if (col >= bx0 && col < bx0 + g.bw && r >= by0 && r < by0 + g.bh) continue;   // logo block: no photos under it
+      const px = (g.cols - 1 - col) * cw, py = r * ch;                                // right-to-left like the page
+      if (idx < n) { const img = await loadImg(photos[idx++]); x.drawImage(img, px, py, cw, ch); }   // one at a time = low memory
+      else {                                                                          // spare cell: branded tile
+        brandPanel(x, px + mx, py + my, cw - 2 * mx, ch - 2 * my, cw * 0.02);
+        x.save(); x.globalAlpha = 0.35; x.drawImage(mark, px + cw / 2 - mark.width / 2, py + ch / 2 - mark.height / 2); x.restore();
+      }
+    }
+    // center: لجنة جمعة logo floating on the background (no box), as big as the free area allows
+    const bpad = Math.min(g.bw * cw, g.bh * ch) * 0.05;
+    drawContain(x, logoC, bx0 * cw + bpad, by0 * ch + bpad, g.bw * cw - 2 * bpad, g.bh * ch - 2 * bpad);
+    const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.9));
+    lbMode = "collage"; lbUrl = URL.createObjectURL(blob); lbName = `collage-${Date.now()}.jpg`;
+    $("latest").src = lbUrl; $("delSel").style.display = "none"; $("lb").classList.add("open");
+    setStatus(`🧩 الكولاج جاهز (${n} صورة)`);
+  } catch (e) { console.error(e); setStatus("حصل خطأ في الكولاج"); }
+  btn.disabled = false;
+}
+$("collageBtn").onclick = makeCollage;
+$("settingsBtn").onclick = () => $("settings").classList.toggle("open");
+$("dl").onclick = () => { if (!lbUrl) return; const a = document.createElement("a"); a.href = lbUrl; a.download = lbName; a.click(); };
+$("delSel").onclick = () => { deletePhoto(sel); closeLB(); };
+$("clearAll").onclick = () => { if (photos.length && confirm(`مسح كل الصور (${photos.length})؟`)) { photos.length = 0; sel = -1; render(); setStatus("🗑️ اتمسحوا كلهم"); } };
+$("gestOn").onchange = () => { okSince = delSince = 0; $("bar").style.width = 0; setStatus($("gestOn").checked ? "الإيماءات شغّالة 👌" : "الإيماءات متوقفة — Enter أو الأزرار"); };
+$("manualShot").onclick = () => running && !counting && startCountdown();
+$("manualDel").onclick = deleteLast;
+$("startBtn").onclick = start;
+document.addEventListener("keydown", e => {   // Enter = take a photo (with the 3-2-1 countdown)
+  if (e.key === "Escape") { closeLB(); $("settings").classList.remove("open"); return; }
+  if (e.key !== "Enter" || e.repeat) return;
+  e.preventDefault();                          // don't also "click" a focused button
+  if (running && !counting && !$("lb").classList.contains("open")) startCountdown();
+});
+
+</script>
+</body>
+</html>
