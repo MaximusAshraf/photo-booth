@@ -566,40 +566,23 @@ $("lbClose").onclick = closeLB;
 const PHOTO_AR = 1380 / 1980;                 // saved-photo aspect (w/h)
 const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
 function pickGrid(n) {
+  if (n < 8) return { cols: n + 1, rows: 1, bw: 1, bh: 1 };   // too few to surround the logo: one row with the logo in the middle
   let best = null;
-  for (let cols = 4; cols <= 40; cols++) for (let rows = 4; rows <= 40; rows++) {
-    let bw = Math.max(2, Math.round(cols * 0.4)); if ((cols - bw) % 2) bw++;   // big logo block, centered
-    let bh = Math.max(2, Math.round(rows * 0.4)); if ((rows - bh) % 2) bh++;
-    if (bw > cols - 2 || bh > rows - 2) continue;
-    const cap = cols * rows - bw * bh; if (cap < n) continue;
-    const score = 0.5 * Math.abs(Math.log((cols * PHOTO_AR / rows) / 1.5))   // ~3:2 poster
-                + 2 * (cap - n) / cap                                         // few empty tiles
-                + 0.6 * Math.abs(Math.log(bw * PHOTO_AR / bh));               // logo block close to square
-    if (!best || score < best.score) best = { cols, rows, bw, bh, score };
-  }
+  for (let cols = 3; cols <= 40; cols++) for (let rows = 3; rows <= 40; rows++)
+    for (let bw = 1; bw <= cols - 2; bw++) for (let bh = 1; bh <= rows - 2; bh++) {
+      const cap = cols * rows - bw * bh; if (cap < n) continue;
+      const empty = cap - n, off = (cols - bw) % 2 + (rows - bh) % 2;          // off = block sits half a cell off-center
+      const score = Math.abs(Math.log((cols * PHOTO_AR / rows) / 1.5))        // ~3:2 poster
+                  + 5 * empty / cap + (empty ? 1 : 0)                          // use exactly the photos we have
+                  + 1.5 * Math.abs(bw / cols - 0.35) + 1.5 * Math.abs(bh / rows - 0.4)   // logo block ~ a third of the poster
+                  + 0.6 * Math.abs(Math.log(bw * PHOTO_AR / bh)) + 0.25 * off;           // ...and roughly square
+      if (!best || score < best.score) best = { cols, rows, bw, bh, score };
+    }
   return best;
-}
-function tinted(img, size, color) {                  // logo recolored to one flat color
-  const t = document.createElement("canvas"); t.width = t.height = size; const tx = t.getContext("2d");
-  const fr = Math.min(size / img.naturalWidth, size / img.naturalHeight), dw = img.naturalWidth * fr, dh = img.naturalHeight * fr;
-  tx.drawImage(img, (size - dw) / 2, (size - dh) / 2, dw, dh); tx.globalCompositeOperation = "source-in"; tx.fillStyle = color; tx.fillRect(0, 0, size, size);
-  return t;
-}
-function brandPanel(x, X, Y, w, h, r) {              // deep maroon panel with a soft highlight + cream inner line
-  const g = x.createLinearGradient(X, Y, X + w, Y + h); g.addColorStop(0, mix(BRAND, "#ffffff", 0.12)); g.addColorStop(1, mix(BRAND, "#000000", 0.35));
-  x.save(); x.shadowColor = "rgba(58,15,8,.35)"; x.shadowBlur = r * 1.6; x.shadowOffsetY = r * 0.5;
-  x.fillStyle = g; rrect(x, X, Y, w, h, r); x.fill(); x.restore();
-  x.save(); rrect(x, X, Y, w, h, r); x.clip();
-  const rg = x.createRadialGradient(X + w / 2, Y + h / 2, 0, X + w / 2, Y + h / 2, Math.max(w, h) * 0.6);
-  rg.addColorStop(0, "rgba(255,232,220,.22)"); rg.addColorStop(1, "rgba(255,232,220,0)");
-  x.fillStyle = rg; x.fillRect(X, Y, w, h); x.restore();
-  const ins = Math.min(w, h) * 0.045;
-  x.strokeStyle = "rgba(251,233,223,.65)"; x.lineWidth = Math.max(2, Math.min(w, h) * 0.008);
-  rrect(x, X + ins, Y + ins, w - 2 * ins, h - 2 * ins, Math.max(4, r * 0.6)); x.stroke();
 }
 async function makeCollage() {
   const n = photos.length; if (!n) return;
-  const g = pickGrid(n); if (!g) { setStatus("الصور كتير جدًا للكولاج"); return; }
+  const g = pickGrid(n);
   const btn = $("collageBtn"); btn.disabled = true; setStatus("🧩 بجهّز الكولاج…");
   try {
     let cw = Math.min(460, Math.floor(7000 / g.cols));
@@ -609,22 +592,16 @@ async function makeCollage() {
     const x = c.getContext("2d");
     const bg = x.createLinearGradient(0, 0, 0, c.height); bg.addColorStop(0, "#f5eee9"); bg.addColorStop(1, "#e8ddd5");
     x.fillStyle = bg; x.fillRect(0, 0, c.width, c.height);
-    const bx0 = (g.cols - g.bw) / 2, by0 = (g.rows - g.bh) / 2;
-    const mx = 90 / 1380 * cw, my = 90 / 1980 * ch;           // same margin the saved photos have
-    const mark = tinted(logoC, Math.round(cw * 0.5), "#fbe9df");
+    const bx0 = Math.floor((g.cols - g.bw) / 2), by0 = Math.floor((g.rows - g.bh) / 2);
     let idx = 0;
-    for (let r = 0; r < g.rows; r++) for (let col = 0; col < g.cols; col++) {
+    for (let r = 0; r < g.rows && idx < n; r++) for (let col = 0; col < g.cols && idx < n; col++) {
       if (col >= bx0 && col < bx0 + g.bw && r >= by0 && r < by0 + g.bh) continue;   // logo block: no photos under it
-      const px = (g.cols - 1 - col) * cw, py = r * ch;                                // right-to-left like the page
-      if (idx < n) { const img = await loadImg(photos[idx++].url); x.drawImage(img, px, py, cw, ch); }   // one at a time = low memory
-      else {                                                                          // spare cell: branded tile
-        brandPanel(x, px + mx, py + my, cw - 2 * mx, ch - 2 * my, cw * 0.02);
-        x.save(); x.globalAlpha = 0.35; x.drawImage(mark, px + cw / 2 - mark.width / 2, py + ch / 2 - mark.height / 2); x.restore();
-      }
+      const img = await loadImg(photos[idx++].url);                                  // one at a time = low memory
+      x.drawImage(img, (g.cols - 1 - col) * cw, r * ch, cw, ch);                     // right-to-left like the page
     }
-    // center: لجنة جمعة logo floating on the background (no box), as big as the free area allows
+    // center: logo floating on the background (no box), as big as the free area allows
     const bpad = Math.min(g.bw * cw, g.bh * ch) * 0.05;
-    drawContain(x, logoC, bx0 * cw + bpad, by0 * ch + bpad, g.bw * cw - 2 * bpad, g.bh * ch - 2 * bpad);
+    drawContain(x, logoC, (g.cols - bx0 - g.bw) * cw + bpad, by0 * ch + bpad, g.bw * cw - 2 * bpad, g.bh * ch - 2 * bpad);
     const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.9));
     lbMode = "collage"; lbUrl = URL.createObjectURL(blob); lbName = `collage-${Date.now()}.jpg`;
     $("latest").src = lbUrl; $("delSel").style.display = "none"; $("lb").classList.add("open");
