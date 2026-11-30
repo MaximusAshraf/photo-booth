@@ -133,7 +133,8 @@
     <div class="bhead">
       <h2>🖼️ لوحة الصور · <span id="n">0</span></h2>
       <div class="row" style="margin:0">
-        <button id="collageBtn" class="primary" style="display:none">🧩 كولاج بكل الصور</button>
+        <button id="collageBtn" class="primary" style="display:none">🧩 كولاج + لوجو</button>
+        <button id="collageBtn2" class="primary" style="display:none">🖼️ كولاج بدون لوجو</button>
         <button id="clearAll" class="danger" style="display:none">مسح الكل</button>
       </div>
     </div>
@@ -538,7 +539,7 @@ function render() {
   $("n").textContent = photos.length;
   if (sel >= photos.length) sel = photos.length - 1;
   $("empty").style.display = photos.length ? "none" : "flex";
-  $("clearAll").style.display = $("collageBtn").style.display = photos.length ? "inline-block" : "none";
+  $("clearAll").style.display = $("collageBtn").style.display = $("collageBtn2").style.display = photos.length ? "inline-block" : "none";
   if (!photos.length) closeLB(); else if ($("lb").classList.contains("open") && lbMode === "photo") { lbUrl = photos[sel].url; $("latest").src = lbUrl; }
   $("board").innerHTML = photos.map((p, i) =>
     `<div class="th${i === justAdded ? " new" : ""}" data-i="${i}" style="--r:${rot(i)}deg"><img src="${p.url}"><button class="x" data-x="${i}" title="مسح">✕</button></div>`).reverse().join("");
@@ -590,8 +591,7 @@ async function makeCollage() {
     const ch = Math.round(cw / PHOTO_AR);
     const c = document.createElement("canvas"); c.width = g.cols * cw; c.height = g.rows * ch;
     const x = c.getContext("2d");
-    const bg = x.createLinearGradient(0, 0, 0, c.height); bg.addColorStop(0, "#f5eee9"); bg.addColorStop(1, "#e8ddd5");
-    x.fillStyle = bg; x.fillRect(0, 0, c.width, c.height);
+    paintBackdrop(x, c.width, ch, g.rows);
     const bx0 = Math.floor((g.cols - g.bw) / 2), by0 = Math.floor((g.rows - g.bh) / 2);
     let idx = 0;
     for (let r = 0; r < g.rows && idx < n; r++) for (let col = 0; col < g.cols && idx < n; col++) {
@@ -602,14 +602,53 @@ async function makeCollage() {
     // center: logo floating on the background (no box), as big as the free area allows
     const bpad = Math.min(g.bw * cw, g.bh * ch) * 0.05;
     drawContain(x, logoC, (g.cols - bx0 - g.bw) * cw + bpad, by0 * ch + bpad, g.bw * cw - 2 * bpad, g.bh * ch - 2 * bpad);
-    const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.9));
-    lbMode = "collage"; lbUrl = URL.createObjectURL(blob); lbName = `collage-${Date.now()}.jpg`;
-    $("latest").src = lbUrl; $("delSel").style.display = "none"; $("lb").classList.add("open");
-    setStatus(`🧩 الكولاج جاهز (${n} صورة)`);
+    await showCollage(c, n, "collage");
+  } catch (e) { console.error(e); setStatus("حصل خطأ في الكولاج"); }
+  btn.disabled = false;
+}
+function paintBackdrop(x, w, ch, rows) {          // the same warm gradient every saved photo has, repeated per row so empty areas blend in
+  for (let r = 0; r < rows; r++) {
+    const g = x.createLinearGradient(0, r * ch, 0, (r + 1) * ch); g.addColorStop(0, "#f5eee9"); g.addColorStop(1, "#e8ddd5");
+    x.fillStyle = g; x.fillRect(0, r * ch, w, ch);
+  }
+}
+async function showCollage(c, n, name) {           // canvas -> JPEG -> lightbox with a download button
+  const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.9));
+  lbMode = "collage"; lbUrl = URL.createObjectURL(blob); lbName = `${name}-${Date.now()}.jpg`;
+  $("latest").src = lbUrl; $("delSel").style.display = "none"; $("lb").classList.add("open");
+  setStatus(`🧩 الكولاج جاهز (${n} صورة)`);
+}
+// tidy collage, no logo: balanced rows (counts differ by at most one), shorter rows centered, ~3:2 poster
+async function makeTidyCollage() {
+  const n = photos.length; if (!n) return;
+  let best = null;
+  for (let rows = 1; rows <= 40; rows++) {
+    const per = Math.ceil(n / rows), score = Math.abs(Math.log((per * PHOTO_AR / rows) / 1.5)) + 0.4 * (rows * per - n) / n;
+    if (!best || score < best.score) best = { rows, per, score };
+  }
+  const { rows, per } = best;
+  const btn = $("collageBtn2"); btn.disabled = true; setStatus("🧩 بجهّز الكولاج…");
+  try {
+    let cw = Math.min(460, Math.floor(7000 / per));
+    while (per * cw * rows * Math.round(cw / PHOTO_AR) > 80e6) cw -= 10;
+    const ch = Math.round(cw / PHOTO_AR);
+    const c = document.createElement("canvas"); c.width = per * cw; c.height = rows * ch;
+    const x = c.getContext("2d");
+    paintBackdrop(x, c.width, ch, rows);
+    let idx = 0;
+    for (let r = 0; r < rows; r++) {
+      const count = Math.floor((r + 1) * n / rows) - Math.floor(r * n / rows), off = (per - count) / 2 * cw;   // evenly spread; short rows centered
+      for (let k = 0; k < count; k++) {
+        const img = await loadImg(photos[idx++].url);
+        x.drawImage(img, off + (count - 1 - k) * cw, r * ch, cw, ch);                                         // right-to-left
+      }
+    }
+    await showCollage(c, n, "collage-photos");
   } catch (e) { console.error(e); setStatus("حصل خطأ في الكولاج"); }
   btn.disabled = false;
 }
 $("collageBtn").onclick = makeCollage;
+$("collageBtn2").onclick = makeTidyCollage;
 $("settingsBtn").onclick = () => $("settings").classList.toggle("open");
 $("dl").onclick = () => { if (!lbUrl) return; const a = document.createElement("a"); a.href = lbUrl; a.download = lbName; a.click(); };
 $("delSel").onclick = () => { deletePhoto(sel); closeLB(); };
