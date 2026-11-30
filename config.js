@@ -3,7 +3,7 @@
 // (Logos can also be swapped live from the ⚙️ settings panel in the page.)
 // The IT Team logo at the top-left of the page is fixed in index.html on purpose (it credits the team that built it).
 export default {
-  title: "Gesture Booth",
+  title: "Photo Booth",
   brandColor: "#5a180d",            // 6-digit hex: frame, date ribbon, buttons, collage tiles
   logos: {
     left:   "logo-jomaa.png",       // top-left of every photo

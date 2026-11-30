@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gesture Booth</title>
+<title>Photo Booth</title>
 <link href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@600&display=swap" rel="stylesheet">
 <style>
   :root { --bg:#faf6f3; --card:#ffffff; --fg:#3a0f08; --mut:#8a6a62; --acc:#5a180d; --bar:#f6d8cd; --ok:#22c55e; --bad:#ef2b2b; --line:#ecdcd5; --H:calc(100vh - 96px); }
@@ -76,7 +76,7 @@
 <header>
   <img id="hLogoR" alt="logo">
   <img id="hLogoL" alt="logo">
-  <h1 id="title">📸 Gesture Booth</h1>
+  <h1 id="title">📸 Photo Booth</h1>
   <button id="startBtn" class="primary">شغّل الكاميرا</button>
   <button id="settingsBtn">⚙️ الأوامر والإعدادات</button>
   <span id="loadMsg" style="color:var(--mut);font-size:14px"></span>
@@ -101,6 +101,9 @@
   <div class="logoRow"><span>يمين الصورة</span><input type="file" accept="image/*" data-logo="right"></div>
   <div class="logoRow"><span>نص الكولاج</span><input type="file" accept="image/*" data-logo="center"></div>
   <button id="logoReset" style="margin-top:6px">رجّع اللوجوهات الأصلية</button>
+  <h2 style="margin-top:14px">التخزين</h2>
+  <div class="help" style="font-size:13px">الصور بتتحفظ تلقائيًا في المتصفح وبترجع بعد الـ refresh.</div>
+  <div class="row" style="margin:8px 0 0"><button id="pickDir">📁 نسخة تلقائية في فولدر</button><span id="dirName" style="font-size:13px;color:var(--mut)"></span></div>
   <h2 style="margin-top:14px">المظهر</h2>
   <label style="margin-bottom:8px">لون الموقع من:
     <select id="colorFrom">
@@ -163,10 +166,39 @@ function setTheme(hex) {
   r.setProperty("--acc", hex); r.setProperty("--bar", mix(hex, "#ffffff", 0.82)); r.setProperty("--fg", mix(hex, "#000000", 0.55));
 }
 setTheme(BRAND);
-document.title = CONFIG.title || "Gesture Booth";
+document.title = CONFIG.title || "Photo Booth";
 $("title").textContent = "📸 " + document.title;
 const video = $("video"), live = $("live"), lctx = live.getContext("2d");
-const photos = []; // dataURLs of the finished 1200x1800 cards
+const photos = []; // { id, url } — url is a blob: URL of the finished card; the JPEG itself lives in IndexedDB
+
+// ---- persistence: photos survive a refresh (IndexedDB), optional auto-save to a folder (Chrome/Edge) ----
+let dbp = null;
+const openDb = () => dbp ||= new Promise((res, rej) => {
+  const rq = indexedDB.open("photobooth", 1);
+  rq.onupgradeneeded = () => { rq.result.createObjectStore("photos", { keyPath: "id" }); rq.result.createObjectStore("kv"); };
+  rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error);
+});
+const idb = async (store, mode, fn) => {
+  const d = await openDb();
+  return new Promise((res, rej) => { const t = d.transaction(store, mode), r = fn(t.objectStore(store)); t.oncomplete = () => res(r?.result); t.onerror = () => rej(t.error); });
+};
+const quiet = (p, what) => p.catch(e => console.warn(what + " failed", e));
+const dbPut = rec => quiet(idb("photos", "readwrite", s => s.put(rec)), "save");
+const dbDel = id => quiet(idb("photos", "readwrite", s => s.delete(id)), "delete");
+const dbClear = () => quiet(idb("photos", "readwrite", s => s.clear()), "clear");
+const dbAll = () => idb("photos", "readonly", s => s.getAll());
+
+let dirHandle = null;                                   // optional folder for automatic copies
+const hasPicker = "showDirectoryPicker" in window;
+async function saveToFolder(rec) {
+  if (!dirHandle) return;
+  try {
+    if ((await dirHandle.queryPermission({ mode: "readwrite" })) !== "granted") { setStatus("📁 الفولدر محتاج إذن — دوس على زرار الفولدر في الإعدادات"); return; }
+    const name = "photo-" + new Date(rec.ts).toISOString().replace(/[:.]/g, "-") + ".jpg";
+    const w = await (await dirHandle.getFileHandle(name, { create: true })).createWritable();
+    await w.write(rec.blob); await w.close();
+  } catch (e) { console.warn("folder save failed", e); }
+}
 let recognizer, segmenter, drawing, running = false;
 
 // ---- card layout (portrait 2:3, like a 4x6 print) ----
@@ -256,7 +288,6 @@ $("colorFrom").value = prefs.colorFrom; $("showLeft").checked = !prefs.hideLeft;
 $("colorFrom").onchange = () => { prefs.colorFrom = $("colorFrom").value; savePrefs(); applyColorPref(); };
 $("showLeft").onchange = () => { prefs.hideLeft = !$("showLeft").checked; savePrefs(); applyVisibility(); };
 $("showRight").onchange = () => { prefs.hideRight = !$("showRight").checked; savePrefs(); applyVisibility(); };
-applyVisibility();
 
 // logo with a white outline + soft shadow (built once per logo) so it stays readable on top of a photo
 const stickers = new Map();
@@ -385,6 +416,7 @@ function isOK(lm) {
 }
 
 async function start() {
+  try { if (dirHandle) await dirHandle.requestPermission({ mode: "readwrite" }); } catch {}   // must happen inside the click
   $("startBtn").disabled = true;
   $("loadMsg").textContent = "بحمّل النماذج…";
   try {
@@ -477,7 +509,10 @@ function framePrint(card) {
 async function capture() {
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   renderCard(c.getContext("2d"), 1, false);
-  photos.push(framePrint(c).toDataURL("image/jpeg", 0.93)); sel = photos.length - 1; justAdded = sel;
+  const blob = await new Promise(r => framePrint(c).toBlob(r, "image/jpeg", 0.93));
+  const rec = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 6), ts: Date.now(), blob };
+  photos.push({ id: rec.id, url: URL.createObjectURL(blob) }); sel = photos.length - 1; justAdded = sel;
+  dbPut(rec); saveToFolder(rec);
   const f = $("flash"); f.style.transition = "none"; f.style.opacity = .6;
   requestAnimationFrame(() => { f.style.transition = "opacity .4s"; f.style.opacity = 0; });
   render(); setStatus("📸 تم التصوير!");
@@ -491,7 +526,7 @@ function deletePhoto(i) {
   if (pending.has(i)) return; pending.add(i);
   document.querySelector(`#board [data-i="${i}"]`)?.classList.add("gone");
   setTimeout(() => {
-    pending.delete(i); photos.splice(i, 1);
+    pending.delete(i); const [gone] = photos.splice(i, 1); URL.revokeObjectURL(gone.url); dbDel(gone.id);
     if (sel === i) sel = Math.min(i, photos.length - 1); else if (sel > i) sel--;
     render();
   }, 350);
@@ -504,16 +539,16 @@ function render() {
   if (sel >= photos.length) sel = photos.length - 1;
   $("empty").style.display = photos.length ? "none" : "flex";
   $("clearAll").style.display = $("collageBtn").style.display = photos.length ? "inline-block" : "none";
-  if (!photos.length) closeLB(); else if ($("lb").classList.contains("open") && lbMode === "photo") { lbUrl = photos[sel]; $("latest").src = lbUrl; }
+  if (!photos.length) closeLB(); else if ($("lb").classList.contains("open") && lbMode === "photo") { lbUrl = photos[sel].url; $("latest").src = lbUrl; }
   $("board").innerHTML = photos.map((p, i) =>
-    `<div class="th${i === justAdded ? " new" : ""}" data-i="${i}" style="--r:${rot(i)}deg"><img src="${p}"><button class="x" data-x="${i}" title="مسح">✕</button></div>`).reverse().join("");
+    `<div class="th${i === justAdded ? " new" : ""}" data-i="${i}" style="--r:${rot(i)}deg"><img src="${p.url}"><button class="x" data-x="${i}" title="مسح">✕</button></div>`).reverse().join("");
   justAdded = -1;
 }
 
 let lbMode = "photo", lbUrl = "", lbName = "";
 function openLB() {
   if (sel < 0) return;
-  lbMode = "photo"; lbUrl = photos[sel]; lbName = `photo-${Date.now()}.jpg`;
+  lbMode = "photo"; lbUrl = photos[sel].url; lbName = `photo-${Date.now()}.jpg`;
   $("latest").src = lbUrl; $("delSel").style.display = ""; $("lb").classList.add("open");
 }
 function closeLB() {
@@ -581,7 +616,7 @@ async function makeCollage() {
     for (let r = 0; r < g.rows; r++) for (let col = 0; col < g.cols; col++) {
       if (col >= bx0 && col < bx0 + g.bw && r >= by0 && r < by0 + g.bh) continue;   // logo block: no photos under it
       const px = (g.cols - 1 - col) * cw, py = r * ch;                                // right-to-left like the page
-      if (idx < n) { const img = await loadImg(photos[idx++]); x.drawImage(img, px, py, cw, ch); }   // one at a time = low memory
+      if (idx < n) { const img = await loadImg(photos[idx++].url); x.drawImage(img, px, py, cw, ch); }   // one at a time = low memory
       else {                                                                          // spare cell: branded tile
         brandPanel(x, px + mx, py + my, cw - 2 * mx, ch - 2 * my, cw * 0.02);
         x.save(); x.globalAlpha = 0.35; x.drawImage(mark, px + cw / 2 - mark.width / 2, py + ch / 2 - mark.height / 2); x.restore();
@@ -601,7 +636,7 @@ $("collageBtn").onclick = makeCollage;
 $("settingsBtn").onclick = () => $("settings").classList.toggle("open");
 $("dl").onclick = () => { if (!lbUrl) return; const a = document.createElement("a"); a.href = lbUrl; a.download = lbName; a.click(); };
 $("delSel").onclick = () => { deletePhoto(sel); closeLB(); };
-$("clearAll").onclick = () => { if (photos.length && confirm(`مسح كل الصور (${photos.length})؟`)) { photos.length = 0; sel = -1; render(); setStatus("🗑️ اتمسحوا كلهم"); } };
+$("clearAll").onclick = () => { if (photos.length && confirm(`مسح كل الصور (${photos.length})؟`)) { photos.forEach(p => URL.revokeObjectURL(p.url)); photos.length = 0; sel = -1; dbClear(); render(); setStatus("🗑️ اتمسحوا كلهم"); } };
 $("gestOn").onchange = () => { okSince = delSince = 0; $("bar").style.width = 0; setStatus($("gestOn").checked ? "الإيماءات شغّالة 👌" : "الإيماءات متوقفة — Enter أو الأزرار"); };
 $("manualShot").onclick = () => running && !counting && startCountdown();
 $("manualDel").onclick = deleteLast;
@@ -613,6 +648,28 @@ document.addEventListener("keydown", e => {   // Enter = take a photo (with the 
   if (running && !counting && !$("lb").classList.contains("open")) startCountdown();
 });
 
+applyVisibility();   // after everything above exists (calling it earlier hit a not-yet-initialized const)
+// ---- restore saved photos + folder on load ----
+$("pickDir").style.display = hasPicker ? "" : "none";
+$("pickDir").onclick = async () => {
+  try {
+    dirHandle = await showDirectoryPicker({ mode: "readwrite" });
+    await quiet(idb("kv", "readwrite", s => s.put(dirHandle, "dir")), "remember folder");
+    $("dirName").textContent = "📁 " + dirHandle.name;
+    for (const r of await dbAll()) await saveToFolder(r);                  // copy what we already have
+    setStatus("📁 الفولدر جاهز — كل صورة جديدة هتتنسخ فيه");
+  } catch (e) { if (e.name !== "AbortError") console.warn(e); }
+};
+(async () => {
+  try {
+    navigator.storage?.persist?.();
+    if (hasPicker) { dirHandle = (await idb("kv", "readonly", s => s.get("dir"))) || null; if (dirHandle) $("dirName").textContent = "📁 " + dirHandle.name; }
+    const recs = (await dbAll()).sort((a, b) => a.ts - b.ts);
+    for (const r of recs) photos.push({ id: r.id, url: URL.createObjectURL(r.blob) });
+    sel = photos.length - 1; render();
+    if (recs.length) setStatus(`رجّعت ${recs.length} صورة محفوظة`);
+  } catch (e) { console.warn("storage unavailable", e); }
+})();
 </script>
 </body>
 </html>
