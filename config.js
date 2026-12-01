@@ -4,7 +4,8 @@
 // The IT Team logo at the top-left of the page is fixed in index.html on purpose (it credits the team that built it).
 export default {
   title: "Photo Booth",
-  brandColor: "#5a180d",            // 6-digit hex: frame, date ribbon, buttons, collage tiles
+  brandColor: "#0b4a8a",            // 6-digit hex: buttons, headings, page tint (the whole page is coloured from this)
+  frame: "frame-default.png",       // ready-made frame (PNG, 2:3, transparent window in the middle). "" = use the logos instead
   logos: {
     left:   "logo-jomaa.png",       // top-left of every photo
     right:  "logo-shabab.webp",     // top-right of every photo
