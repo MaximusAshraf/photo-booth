@@ -9,7 +9,9 @@ const { execFileSync } = require("child_process");
 
 const ROOT = __dirname;
 const HTTP_PORT = +process.env.PORT || 8765, HTTPS_PORT = +process.env.HTTPS_PORT || 8443;
-const CERT_DIR = path.join(ROOT, "cert");
+const DATA = process.env.PB_DATA || ROOT;                         // where the certificate and shared photos live (the packaged apps use a user folder)
+fs.mkdirSync(DATA, { recursive: true });
+const CERT_DIR = path.join(DATA, "cert");
 
 function lanIp() {
   const nets = os.networkInterfaces();
@@ -79,7 +81,7 @@ function handleSignal(req, res, room, role) {
 // PUT/DELETE /photo/<token>   only from this Mac (the booth page)   -> store / remove a photo
 // GET  /p/<token>             the little page a phone opens
 // GET  /photo/<token>         the JPEG; guessing links is rate-limited per device
-const SHARE_DIR = path.join(ROOT, "shared");
+const SHARE_DIR = path.join(DATA, "shared");
 const SHARE_MS = (+process.env.SHARE_MINUTES || 360) * 60e3;          // links expire (default 6 hours)
 const TOKEN_RE = /^[a-z0-9]{20}$/;
 const shares = new Map();                                              // token -> { t }
@@ -131,7 +133,7 @@ function handlePhoto(req, res, tok) {
 
 // ---------- static files ----------
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css", ".json": "application/json",
-  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".md": "text/plain; charset=utf-8" };
+  ".png": "image/png", ".wasm": "application/wasm", ".task": "application/octet-stream", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".md": "text/plain; charset=utf-8" };
 
 function handler(req, res) {
   const url = new URL(req.url, "http://x");
@@ -146,7 +148,7 @@ function handler(req, res) {
   let rel = decodeURIComponent(url.pathname); if (rel.endsWith("/")) rel += "index.html";
   const file = path.normalize(path.join(ROOT, rel));
   const inRoot = file.startsWith(ROOT + path.sep);
-  const hidden = file.split(path.sep).some(p => p.startsWith(".")) || file.startsWith(CERT_DIR) || file.startsWith(SHARE_DIR) || /lan-server\.js$/.test(file);
+  const hidden = path.relative(ROOT, file).split(path.sep).some(p => p.startsWith(".")) || file.startsWith(CERT_DIR) || file.startsWith(SHARE_DIR) || /lan-server\.js$/.test(file);
   if (!inRoot || hidden) { res.writeHead(404); return res.end("not found"); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end("not found"); }
@@ -155,7 +157,22 @@ function handler(req, res) {
   });
 }
 
-http.createServer(handler).listen(HTTP_PORT, () => console.log(`Mac   : http://localhost:${HTTP_PORT}`));
+function openBrowser(url) {                                             // PB_OPEN=1 (set by the packaged apps) opens the booth by itself
+  const cmd = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
+  try { require("child_process").spawn(cmd[0], cmd[1], { stdio: "ignore", detached: true }).unref(); } catch {}
+}
+const httpServer = http.createServer(handler);
+httpServer.on("error", e => {
+  if (e.code === "EADDRINUSE") {                                          // already running: just show it
+    console.log(`Photo Booth is already running at http://localhost:${HTTP_PORT}`);
+    if (process.env.PB_OPEN) openBrowser(`http://localhost:${HTTP_PORT}`);
+    setTimeout(() => process.exit(0), 300);
+  } else { console.error(e); process.exit(1); }
+});
+httpServer.listen(HTTP_PORT, () => {
+  console.log(`Mac   : http://localhost:${HTTP_PORT}`);
+  if (process.env.PB_OPEN) openBrowser(`http://localhost:${HTTP_PORT}`);
+});
 try {
   https.createServer(ensureCert(), handler).listen(HTTPS_PORT, () => {
     console.log(`Phones: https://${IP || "<your-ip>"}:${HTTPS_PORT}   (the browser shows a one-time warning: Advanced → continue)`);

@@ -4,8 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Photo Booth</title>
-<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<!-- libraries are bundled in vendor/ so the booth works with no internet; the CDN is only a fallback -->
+<script src="vendor/qrcode.js"></script>
+<script>window.qrcode || document.write('<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"><\/script>')</script>
+<script src="vendor/jsQR.js"></script>
+<script>window.jsQR || document.write('<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"><\/script>')</script>
 <link href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@600&display=swap" rel="stylesheet">
 <style>
   :root { --bg:#faf6f3; --card:#ffffff; --fg:#3a0f08; --mut:#8a6a62; --acc:#0b4a8a; --bar:#f6d8cd; --ok:#22c55e; --bad:#ef2b2b; --line:#ecdcd5; --H:calc(100vh - 96px); --SH:calc(100vh - 160px); }
@@ -297,8 +300,13 @@
 </div>
 
 <script type="module">
-import { GestureRecognizer, ImageSegmenter, FilesetResolver, DrawingUtils } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
 import CONFIG from "./config.js";
+// MediaPipe (hand tracking) is bundled in vendor/mediapipe so no internet is needed; the CDN is only a fallback.
+const CDN_MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+let MP_LOCAL = true;
+const { GestureRecognizer, ImageSegmenter, FilesetResolver, DrawingUtils } = await import("./vendor/mediapipe/vision_bundle.mjs").catch(() => { MP_LOCAL = false; return import(CDN_MP); });
+const MP_WASM = () => MP_LOCAL ? new URL("vendor/mediapipe/wasm", location.href).href : CDN_MP + "/wasm";
+const MP_MODEL = () => MP_LOCAL ? new URL("vendor/mediapipe/gesture_recognizer.task", location.href).href : "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task";
 
 const $ = id => document.getElementById(id);
 
@@ -868,7 +876,7 @@ async function makeRecognizer() {                      // also rebuilt when the 
   const old = recognizer; recognizer = null;
   try { old?.close?.(); } catch {}
   recognizer = await GestureRecognizer.createFromOptions(fileset, {
-    baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task", delegate: "GPU" },
+    baseOptions: { modelAssetPath: MP_MODEL(), delegate: "GPU" },
     runningMode: "VIDEO", numHands: 1
   });
 }
@@ -883,7 +891,7 @@ async function start() {
   $("loadMsg").textContent = "بحمّل النماذج…";
   try {
     await document.fonts.load("600 58px 'Reem Kufi'", "٣٠ نوفمبر").catch(() => {});
-    fileset = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+    fileset = await FilesetResolver.forVisionTasks(MP_WASM());
     await makeRecognizer();
     await openCamera(prefs.camId); await listCameras();
     drawing = new DrawingUtils(lctx);

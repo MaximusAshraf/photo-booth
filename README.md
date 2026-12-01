@@ -21,24 +21,28 @@ Just open the GitHub Pages site. Camera, frame, board, collage, folder copy all 
 2. Scan the QR with the phone (same Wi-Fi, phone needs internet to open the page), tap **ابدأ**, allow the camera.
 3. The phone shows a QR: hold it 20–30 cm in front of the laptop webcam. Done — the phone is now a camera, with a **📸 صوّر** button.
 
-### 2. Optional local server — for photo sharing and offline events
-Download **photo-booth-local.zip** from the [Releases](../../releases/latest) page, unzip, and double-click:
+### 2. Optional standalone app — nothing to install, works offline
+Download from the [Releases](../../releases/latest) page and open it (the apps include everything, even Node.js and the hand-tracking files):
 
-- **Mac:** `Start Photo Booth.command`
-- **Windows:** `Start Photo Booth.bat`
+| Computer | File | How to open |
+|---|---|---|
+| Mac (Apple chip: M1/M2/M3/M4) | `Photo-Booth-Mac-AppleSilicon.zip` | unzip, double-click **Photo Booth** |
+| Mac (Intel) | `Photo-Booth-Mac-Intel.zip` | unzip, double-click **Photo Booth** |
+| Windows | `Photo-Booth-Windows.zip` | unzip, double-click **Photo Booth.bat** |
 
-It needs [Node.js](https://nodejs.org) (LTS) once. It opens the booth at `http://localhost:8765` and adds:
+The first time, the system warns that the app is from an unknown developer (it is not code-signed): on Mac right-click the app → **Open** → Open (or System Settings → Privacy & Security → *Open Anyway*); on Windows *More info* → **Run anyway**. Then your browser opens the booth by itself. To stop it: quit the app from the Dock (Mac) or close the black window (Windows). Allow incoming connections if the firewall asks (needed for phones on the Wi-Fi).
+
+The app adds:
 
 - **Give people their photo by QR:** click a photo to enlarge it, and a **QR appears beside it**. The person joins the booth's Wi-Fi, scans it, and their photo opens with a save button. Nothing needs internet.
   - The link has 20 random characters (it cannot be guessed) and nothing lists the photos. Wrong links are rate-limited per device.
-  - Only the booth page on that computer can add or delete photos. Links expire after 6 hours (`SHARE_MINUTES=60 node lan-server.js` to change it). Deleting a photo also deletes its shared file (stored in `shared/`).
+  - Only the booth page on that computer can add or delete photos. Links expire after 6 hours (`SHARE_MINUTES=60` to change it). Deleting a photo also deletes its shared file.
   - An open Wi-Fi is not encrypted; use a Wi-Fi password (shared as a QR) if that matters.
-- **Phone camera, faster pairing:** a single QR (instead of two). The phone shows a one-time certificate warning because the server makes its own certificate: *Advanced → continue*.
-- Works with no internet at all if the laptop and phones are on the same router.
+- **Phone camera, faster pairing:** a single QR (instead of two). The phone shows a one-time certificate warning because the app makes its own certificate: *Advanced → continue*. (On Windows this needs `openssl`, e.g. from Git for Windows; without it use the two-QR method above.)
+- **No internet needed** once the app is on the laptop: hand tracking and the QR libraries are bundled.
 
-Open the booth from `http://localhost:8765` (not from the IP address) so the server accepts the photos.
-macOS may ask to allow incoming connections for Node — choose **Allow**. Guest Wi-Fi that blocks devices from seeing each other will not work; use a normal router or a phone hotspot.
-On Windows the phone-camera pairing over the local server needs `openssl` (included with Git for Windows); photo sharing by QR works without it.
+Guest/venue Wi-Fi that blocks devices from seeing each other will not work; use a normal router or a phone hotspot.
+Photos taken in the app are stored in the browser; shared copies and the certificate live in `~/Library/Application Support/Photo Booth` (Mac) or the `data` folder next to the `.bat` (Windows).
 
 ## Reuse it for another event
 
@@ -49,12 +53,14 @@ Frames, logos and the page colour (taken from a logo or from the frame) can also
 
 The IT Team logo at the top-left is intentionally fixed.
 
-## Run from the source
+## Run from the source / build the apps
 
 ```bash
 node lan-server.js      # full local server (open http://localhost:8765)
 # or just a static server for the booth alone:
 python3 -m http.server 8765
+
+bash tools/package.sh   # builds dist/Photo-Booth-Mac-*.zip and dist/Photo-Booth-Windows.zip (downloads Node.js, checks its SHA-256)
 ```
 
 The camera needs `https://` or `localhost`.
