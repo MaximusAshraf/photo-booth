@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Photo Booth</title>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@600&display=swap" rel="stylesheet">
 <style>
   :root { --bg:#faf6f3; --card:#ffffff; --fg:#3a0f08; --mut:#8a6a62; --acc:#0b4a8a; --bar:#f6d8cd; --ok:#22c55e; --bad:#ef2b2b; --line:#ecdcd5; --H:calc(100vh - 96px); --SH:calc(100vh - 160px); }
@@ -54,12 +55,12 @@
   .modal.open { display:flex; }
   .modal .box { background:#fff; border-radius:18px; padding:22px; width:min(420px, calc(100% - 32px)); text-align:center; max-height:calc(100vh - 32px); overflow:auto; }
   .modal h3 { margin:0 0 12px; color:var(--acc); }
-  #phoneBtn.off { opacity:.75; }
-  #pqNoLan { display:none; text-align:right; font-size:14px; line-height:1.8; color:var(--fg); }
-  #pqNoLan code { background:var(--btn); padding:1px 6px; border-radius:6px; font-size:12.5px; direction:ltr; display:inline-block; }
-  .modal.nolan #pqNoLan { display:block; margin-bottom:14px; }
-  .modal.nolan #pqCode, .modal.nolan #pqStatus, .modal.nolan #pqUrl, .modal.nolan .steps.lan { display:none; }
-  #pqCode svg { width:260px; height:260px; max-width:100%; }
+  .ptabs { display:flex; gap:6px; margin-bottom:12px; }
+  .ptabs button { flex:1; font-size:13px; padding:8px 6px; }
+  .ptabs button.on { background:var(--acc); color:#fff; font-weight:700; }
+  .modal[data-mode="p2p"] .m-lan, .modal[data-mode="lan"] .m-p2p { display:none; }
+  #pqCam { width:100%; max-height:150px; object-fit:cover; border-radius:12px; background:#0b1b2e; transform:scaleX(-1); margin:0 0 10px; }
+  #pqCode svg { width:300px; height:300px; max-width:100%; }
   .steps { text-align:right; font-size:13.5px; line-height:1.8; color:var(--mut); margin:12px 0; padding-inline-start:20px; }
   #pqUrl { font-size:11px; color:var(--mut); word-break:break-all; margin-bottom:10px; user-select:all; }
   .pill { display:inline-block; padding:7px 14px; border-radius:20px; background:var(--btn); font-size:14px; margin-bottom:12px; }
@@ -234,20 +235,22 @@
   </section>
 </main>
 
-<div id="pq" class="modal">
+<div id="pq" class="modal" data-mode="p2p">
   <div class="box">
     <h3>📱 كاميرا الموبايل</h3>
-    <div id="pqCode"></div>
-    <div id="pqNoLan">
-      <b>📴 الميزة دي بتشتغل مع السيرفر المحلي بس</b><br>
-      كاميرا الموبايل بتعدّي على الـ Wi-Fi مباشرة بين الموبايل والـ Mac، ومحتاجة سيرفر صغير بيشتغل على الـ Mac (موقع GitHub مفيهوش سيرفر).
-      <ol class="steps" style="margin:8px 0 0">
-        <li>نزّل المشروع من مستودع GitHub (Code ← Download ZIP) وفك الضغط.</li>
-        <li>دوس مرتين على <code>Start Photo Booth.command</code> (أو شغّل <code>node lan-server.js</code>).</li>
-        <li>افتح <code>http://localhost:8765</code> وجرّب الزرار هنا تاني، وهيظهر الـ QR.</li>
-      </ol>
+    <div class="ptabs" id="pqTabs" style="display:none">
+      <button data-pmode="p2p">من غير سيرفر (QR مرتين)</button>
+      <button data-pmode="lan">سريع (السيرفر المحلي)</button>
     </div>
-    <ol class="steps lan">
+    <div id="pqCode"></div>
+    <ol class="steps m-p2p">
+      <li>الموبايل والـ Mac على <b>نفس الـ Wi-Fi</b> (والموبايل معاه نت عشان يفتح الصفحة).</li>
+      <li>امسح الـ QR ده بكاميرا الموبايل وافتح اللينك.</li>
+      <li>اضغط <b>ابدأ</b> في صفحة الموبايل وسمّح بالكاميرا.</li>
+      <li>هيظهر <b>QR على الموبايل</b>: وجّهه لكاميرا الـ Mac من حوالي 20-30 سم.</li>
+    </ol>
+    <canvas id="pqCam" class="m-p2p"></canvas>
+    <ol class="steps m-lan">
       <li>الموبايل والـ Mac على <b>نفس الـ Wi-Fi</b>.</li>
       <li>امسح الـ QR بكاميرا الموبايل وافتح اللينك.</li>
       <li>هيظهر تحذير شهادة (مرة واحدة): <b>متقدّم ← كمّل للموقع</b>.</li>
@@ -636,7 +639,6 @@ $("mirror").checked = isMirror(); listCameras();
 let lan = null;
 async function detectLan() {
   try { const r = await fetch("/info", { cache: "no-store" }); if (r.ok) { const j = await r.json(); if (j && "ip" in j) lan = j; } } catch {}
-  $("phoneBtn").classList.toggle("off", !lan?.ip);                 // always visible; without the local server it explains what to do
 }
 function phoneRoom() {
   let r = ""; try { r = localStorage.getItem("booth.room") || ""; } catch {}
@@ -645,7 +647,10 @@ function phoneRoom() {
 }
 const setPhoneStatus = (t, ok) => { const e = $("pqStatus"); e.textContent = t; e.classList.toggle("ok", !!ok); };
 const phoneSend = m => fetch(`/sig/${phone.room}/booth`, { method: "POST", body: JSON.stringify(m) }).catch(() => {});
-const phoneNotify = m => { if (phone.pc?.connectionState === "connected") phoneSend(m); };   // only talk to a phone that is really there
+const phoneNotify = m => {                                                 // only talk to a phone that is really there
+  if (phone.pc?.connectionState !== "connected") return;
+  if (phone.dc?.readyState === "open") phone.dc.send(JSON.stringify(m)); else phoneSend(m);
+};
 
 function connectPhoneSignal() {
   if (phone.es) return;
@@ -665,7 +670,8 @@ async function onPhoneMsg(m) {
   if (m.type === "offer") {
     try { phone.pc?.close(); } catch {}
     phone.sid = m.sid;
-    const pc = phone.pc = new RTCPeerConnection({ iceServers: [] });          // same Wi-Fi only
+    phone.dc = null;
+    const pc = phone.pc = lanPc = new RTCPeerConnection({ iceServers: [] });   // same Wi-Fi only
     pc.onicecandidate = e => { if (e.candidate) phoneSend({ type: "ice", sid: m.sid, candidate: e.candidate }); };
     pc.onconnectionstatechange = () => {
       if (phone.pc !== pc) return;
@@ -687,20 +693,150 @@ async function onPhoneStream(stream) {
   if (running) { try { await swapCamera("phone"); setStatus("📱 بستخدم كاميرا الموبايل"); } catch (e) { console.error(e); } }
   else { prefs.camId = "phone"; savePrefs(); $("camSel").value = "phone"; setStatus("📱 الموبايل جاهز — دوس \"شغّل الكاميرا\""); }
 }
-function openPhoneDialog() {
-  $("pq").classList.toggle("nolan", !lan?.ip);
-  if (!lan?.ip) { $("pq").classList.add("open"); return; }              // no local server (e.g. the GitHub page): just explain
+// ---------- shared helpers (same code lives in phone.html) ----------
+const b64u = u8 => btoa(String.fromCharCode(...u8)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = t => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+async function pack(str) {                                    // text -> short url-safe string
+  const raw = new TextEncoder().encode(str);
+  if (typeof CompressionStream === "undefined") return "r" + b64u(raw);
+  const out = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+  return "z" + b64u(out);
+}
+async function unpack(t) {
+  const bytes = unb64u(t.slice(1));
+  if (t[0] === "r") return new TextDecoder().decode(bytes);
+  return new TextDecoder().decode(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+}
+function iceComplete(pc, ms = 4000) {
+  return new Promise(res => {
+    if (pc.iceGatheringState === "complete") return res();
+    const done = () => { if (pc.iceGatheringState === "complete") { pc.removeEventListener("icegatheringstatechange", done); res(); } };
+    pc.addEventListener("icegatheringstatechange", done); setTimeout(res, ms);
+  });
+}
+const slimSdp = sdp => sdp.split("\r\n").filter(l =>                 // drop RTP header extensions we can live without: a shorter SDP = an easier QR
+  !(l.startsWith("a=extmap:") && !/abs-send-time|video-orientation/.test(l)) && !/^a=rtcp-fb:\d+ transport-cc/.test(l) && !l.startsWith("a=extmap-allow-mixed")).join("\r\n");
+// Both pages build the same SDP from a handful of values, so the QR only has to carry those values (a much smaller, easier-to-scan code).
+function mkSdp(kind, x) {
+  const hex = Array.from(unb64u(x.f)).map(b => b.toString(16).padStart(2, "0").toUpperCase()).join(":");
+  const cand = (x.c || []).map((c, i) => `a=candidate:${i + 1} 1 udp ${c[2]} ${c[0]} ${c[1]} typ ${c[3] || "host"}`);
+  const setup = kind === "offer" ? "actpass" : (x.s === "p" ? "passive" : "active");
+  const ice = [`a=ice-ufrag:${x.u}`, `a=ice-pwd:${x.p}`, "a=ice-options:trickle", `a=fingerprint:sha-256 ${hex}`, `a=setup:${setup}`];
+  return ["v=0", "o=- 1 2 IN IP4 127.0.0.1", "s=-", "t=0 0", "a=group:BUNDLE 0 1", "a=msid-semantic: WMS",
+    `m=video 9 UDP/TLS/RTP/SAVPF ${x.v} ${x.r}`, "c=IN IP4 0.0.0.0", "a=rtcp:9 IN IP4 0.0.0.0", ...cand, ...ice, "a=mid:0",
+    "a=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time", "a=extmap:3 urn:3gpp:video-orientation",
+    kind === "offer" ? "a=recvonly" : "a=sendonly", "a=rtcp-mux", "a=rtcp-rsize",
+    `a=rtpmap:${x.v} VP8/90000`, `a=rtcp-fb:${x.v} goog-remb`, `a=rtcp-fb:${x.v} ccm fir`, `a=rtcp-fb:${x.v} nack`, `a=rtcp-fb:${x.v} nack pli`,
+    `a=rtpmap:${x.r} rtx/90000`, `a=fmtp:${x.r} apt=${x.v}`,
+    "m=application 9 UDP/DTLS/SCTP webrtc-datachannel", "c=IN IP4 0.0.0.0", ...ice, "a=mid:1", "a=sctp-port:5000", "a=max-message-size:262144", ""].join("\r\n");
+}
+function compactOffer(real) {                                  // the few values the phone needs, or null if this browser's offer does not match the template
+  const L = real.split("\r\n"), get = k => (L.find(l => l.startsWith(k)) || "").slice(k.length);
+  const fp = get("a=fingerprint:sha-256 "), v = (real.match(/^a=rtpmap:(\d+) VP8\/90000/m) || [])[1], r = (real.match(/^a=rtpmap:(\d+) rtx\/90000/m) || [])[1];
+  if (!fp || !v || !r) return null;
+  const c = L.filter(l => l.startsWith("a=candidate:")).map(l => l.slice(12).split(" ")).filter(t => t[2].toLowerCase() === "udp").map(t => [t[4], +t[5], +t[3], t[7]]);
+  const x = { u: get("a=ice-ufrag:"), p: get("a=ice-pwd:"), f: b64u(Uint8Array.from(fp.split(":").map(h => parseInt(h, 16)))), c, v, r };
+  const have = new Set(L);
+  const ok = mkSdp("offer", x).split("\r\n").every(l => !l || l.startsWith("a=candidate:") || l.startsWith("o=") || have.has(l));
+  return ok ? x : null;
+}
+function buildAnswer(offer, a) {                              // our own (slim) offer + the phone's ICE login / fingerprint / addresses = its answer
+  const fp = Array.from(unb64u(a.f)).map(b => b.toString(16).padStart(2, "0").toUpperCase()).join(":");
+  const cands = a.c.map((c, i) => `a=candidate:${i + 1} 1 udp ${c[2]} ${c[0]} ${c[1]} typ ${c[3] || "host"}`);
+  const out = []; let first = true;
+  for (const l of offer.split("\r\n")) {
+    if (!l || l.startsWith("a=candidate:") || l.startsWith("a=end-of-candidates")) continue;
+    if (l.startsWith("a=ice-ufrag:")) out.push("a=ice-ufrag:" + a.u);
+    else if (l.startsWith("a=ice-pwd:")) out.push("a=ice-pwd:" + a.p);
+    else if (l.startsWith("a=fingerprint:")) out.push("a=fingerprint:sha-256 " + fp);
+    else if (l.startsWith("a=setup:")) out.push("a=setup:" + (a.s === "p" ? "passive" : "active"));
+    else if (l === "a=recvonly") out.push("a=sendonly");                  // the phone sends, we receive
+    else { out.push(l); if (first && l.startsWith("c=")) { out.push(...cands); first = false; } }
+  }
+  return out.join("\r\n") + "\r\n";
+}
+function drawQR(text, ecc = "L") {
+  try { const qr = qrcode(0, ecc); qr.addData(text); qr.make(); $("pqCode").innerHTML = qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); return true; }
+  catch (e) { $("pqCode").textContent = "مقدرتش أعمل QR"; return false; }
+}
+function phoneBase() {                                        // the phone must open an https page: the GitHub one (or this page if it is already online)
+  if (location.protocol === "https:" && location.hostname !== "localhost") return new URL("./", location.href).href;
+  return CONFIG.phoneBase || "https://maximusashraf.github.io/photo-booth/";
+}
+
+// ---------- no server: QR #1 (offer) -> phone, QR #2 (answer) -> this webcam ----------
+const p2p = { scanTimer: 0, applied: false, offer: "", x: null };
+function stopP2PScan() { clearInterval(p2p.scanTimer); p2p.scanTimer = 0; }
+async function startP2P() {
+  stopP2PScan(); try { if (phone.pc !== lanPc) phone.pc?.close(); } catch {}
+  p2p.applied = false; phone.dc = null;
+  if (!running) { $("pqCode").innerHTML = ""; $("pqUrl").textContent = ""; setPhoneStatus("⚠️ شغّل كاميرا الـ booth الأول (زرار شغّل الكاميرا) وبعدين افتح الزرار ده تاني", false); return; }
+  setPhoneStatus("⏳ بجهّز الـ QR…", false);
+  const pc = phone.pc = new RTCPeerConnection({ iceServers: [] });                       // same Wi-Fi only
+  const dc = phone.dc = pc.createDataChannel("ctl");
+  const tr = pc.addTransceiver("video", { direction: "recvonly" });
+  try { tr.setCodecPreferences(RTCRtpReceiver.getCapabilities("video").codecs.filter(c => /^video\/(VP8|rtx)$/i.test(c.mimeType))); } catch {}   // fewer codecs = a smaller QR
+  dc.onmessage = ev => { phone.chain = phone.chain.then(() => onPhoneMsg(JSON.parse(ev.data))).catch(e => console.warn("phone msg", e)); };
+  pc.ontrack = ev => { if (ev.track.kind === "video") onPhoneStream(ev.streams[0] || new MediaStream([ev.track])); };
+  pc.onconnectionstatechange = () => {
+    if (phone.pc !== pc) return;
+    const st = pc.connectionState;
+    if (st === "connected") { stopP2PScan(); setPhoneStatus("✓ الموبايل متصل", true); setTimeout(() => $("pq").classList.contains("open") && $("pq").dataset.mode === "p2p" && $("pq").classList.remove("open"), 1500); }
+    else if (st === "failed") setPhoneStatus("الاتصال فشل — تأكد إنهم على نفس الـ Wi-Fi وجرّب تاني", false);
+    else if (st === "disconnected") setPhoneStatus("الاتصال اتقطع…", false);
+  };
+  await pc.setLocalDescription(await pc.createOffer()); await iceComplete(pc);
+  if (phone.pc !== pc) return;
+  p2p.offer = slimSdp(pc.localDescription.sdp); p2p.x = compactOffer(p2p.offer);      // compact QR when the template matches, full SDP otherwise
+  const url = phoneBase() + "phone.html#" + (p2p.x ? "c=" + await pack(JSON.stringify(p2p.x)) : "o=" + await pack(p2p.offer));
+  drawQR(url); $("pqUrl").textContent = `(${url.length} حرف)`;
+  setPhoneStatus("📲 امسح الـ QR بالموبايل", false);
+  startP2PScan();
+}
+function startP2PScan() {                                      // look for the phone's answer QR with the booth's own webcam
+  stopP2PScan();
+  const cv = $("pqCam"), cx = cv.getContext("2d", { willReadFrequently: true });
+  p2p.scanTimer = setInterval(async () => {
+    if (!video.videoWidth || p2p.applied || !phone.pc) return;
+    const w = Math.min(1280, video.videoWidth), h = Math.round(w * video.videoHeight / video.videoWidth);
+    if (cv.width !== w) { cv.width = w; cv.height = h; }
+    cx.drawImage(video, 0, 0, w, h);
+    const code = window.jsQR?.(cx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: "attemptBoth" });
+    if (code?.data?.startsWith("PBA2:")) {
+      p2p.applied = true; setPhoneStatus("🔗 لقيت QR الموبايل — بوصّل…", false);
+      try { const a = JSON.parse(await unpack(code.data.slice(5))); await phone.pc.setRemoteDescription({ type: "answer", sdp: p2p.x ? mkSdp("answer", { ...a, v: p2p.x.v, r: p2p.x.r }) : buildAnswer(p2p.offer, a) }); }
+      catch (e) { console.warn("bad answer", e); p2p.applied = false; setPhoneStatus("QR مش مقروء — قرّبه وحاول تاني", false); }
+    }
+  }, 250);
+}
+
+// ---------- fast mode with the local server (lan-server.js) ----------
+let lanPc = null;
+function startLan() {
+  stopP2PScan();
   connectPhoneSignal();
   const url = `https://${lan.ip}:${lan.httpsPort}/phone.html?room=${phone.room}`;
-  try { const qr = qrcode(0, "M"); qr.addData(url); qr.make(); $("pqCode").innerHTML = qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); }
-  catch (e) { $("pqCode").textContent = "مقدرتش أعمل QR — اكتب اللينك في الموبايل"; }
-  $("pqUrl").textContent = url;
+  drawQR(url, "M"); $("pqUrl").textContent = url;
   setPhoneStatus(phone.stream ? "✓ الموبايل متصل" : "⏳ مستني الموبايل…", !!phone.stream);
-  $("pq").classList.add("open");
 }
+function setPhoneMode(mode) {
+  $("pq").dataset.mode = mode;
+  document.querySelectorAll("#pqTabs [data-pmode]").forEach(b => b.classList.toggle("on", b.dataset.pmode === mode));
+  try { localStorage.setItem("booth.pmode", mode); } catch {}
+  if (mode === "lan") startLan();
+  else if (phone.stream && phone.pc?.connectionState === "connected") { $("pqCode").innerHTML = ""; $("pqUrl").textContent = ""; setPhoneStatus("✓ الموبايل متصل", true); }
+  else startP2P();
+}
+function openPhoneDialog() {
+  const both = !!lan?.ip; $("pqTabs").style.display = both ? "" : "none";
+  let mode = "p2p"; try { if (both && localStorage.getItem("booth.pmode") === "lan") mode = "lan"; } catch {}
+  $("pq").classList.add("open"); setPhoneMode(mode);
+}
+const closePhoneDialog = () => { $("pq").classList.remove("open"); stopP2PScan(); };
+document.querySelectorAll("#pqTabs [data-pmode]").forEach(b => b.onclick = () => setPhoneMode(b.dataset.pmode));
 $("phoneBtn").onclick = () => { $("settings").classList.remove("open"); openPhoneDialog(); };
-$("pqClose").onclick = () => $("pq").classList.remove("open");
-$("pq").onclick = e => { if (e.target === $("pq")) $("pq").classList.remove("open"); };
+$("pqClose").onclick = closePhoneDialog;
+$("pq").onclick = e => { if (e.target === $("pq")) closePhoneDialog(); };
 
 let fileset = null, swapping = false;                  // swapping = recognizer is being rebuilt, the loop just waits
 async function makeRecognizer() {                      // also rebuilt when the camera changes (MediaPipe can't handle the picture size changing mid-stream)
@@ -972,7 +1108,7 @@ $("manualShot").onclick = () => running && !counting && startCountdown();
 $("manualDel").onclick = deleteLast;
 $("startBtn").onclick = start;
 document.addEventListener("keydown", e => {   // Enter = take a photo (with the 3-2-1 countdown)
-  if (e.key === "Escape") { closeLB(); $("pq").classList.remove("open"); $("settings").classList.remove("open"); return; }
+  if (e.key === "Escape") { closeLB(); closePhoneDialog(); $("settings").classList.remove("open"); return; }
   if (e.key !== "Enter" || e.repeat) return;
   e.preventDefault();                          // don't also "click" a focused button
   if (running && !counting && !$("lb").classList.contains("open") && !$("pq").classList.contains("open")) startCountdown();
