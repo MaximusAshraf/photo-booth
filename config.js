@@ -6,6 +6,7 @@ export default {
   title: "Photo Booth",
   brandColor: "#0b4a8a",            // 6-digit hex: buttons, headings, page tint (the whole page is coloured from this)
   phoneBase: "https://maximusashraf.github.io/photo-booth/",   // where phone.html is hosted (the phone opens this page when pairing without a server)
+  releaseUrl: "https://github.com/MaximusAshraf/photo-booth/releases/latest",   // where people download the optional local server
   frame: "frame-default.png",       // ready-made frame (PNG, 2:3, transparent window in the middle). "" = use the logos instead
   logos: {
     left:   "logo-jomaa.png",       // top-left of every photo

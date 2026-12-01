@@ -69,7 +69,17 @@
   /* lightbox */
   #lb { position:fixed; inset:0; background:var(--lb); display:none; align-items:center; justify-content:center; flex-direction:column; gap:16px; z-index:30; }
   #lb.open { display:flex; }
-  #latest { max-height:80vh; max-width:90vw; border-radius:10px; box-shadow:0 20px 60px #0008; }
+  #lbMain { display:flex; gap:26px; align-items:center; justify-content:center; flex-wrap:wrap; max-width:96vw; }
+  #share { display:none; background:#fff; border-radius:18px; padding:18px 20px; width:270px; text-align:center; }
+  #share h3 { margin:0 0 8px; font-size:15px; color:var(--acc); }
+  #shareQR svg { width:210px; height:210px; }
+  #shareHow { font-size:12.5px; line-height:1.7; color:var(--mut); margin-top:8px; }
+  #shareOffTxt { font-size:13px; line-height:1.8; color:var(--mut); }
+  #shareOffTxt code { background:var(--btn); padding:1px 5px; border-radius:6px; font-size:12px; }
+  #shareOffLink { display:inline-block; margin-top:10px; font-size:14px; font-weight:700; color:var(--acc); }
+  #shareSt { font-size:12.5px; margin-top:6px; color:var(--mut); }
+  #lb[data-mode="collage"] #share { display:none !important; }
+  #latest { max-height:78vh; max-width:max(260px, min(92vw, calc(100vw - 340px))); border-radius:10px; box-shadow:0 20px 60px #0008; }
 
   /* settings popover */
   #settings { position:fixed; top:80px; inset-inline-end:24px; width:380px; max-width:calc(100vw - 32px); max-height:calc(100vh - 100px); overflow:auto; z-index:20; box-shadow:0 16px 44px #0003; display:none; padding:12px; }
@@ -263,7 +273,22 @@
 </div>
 
 <div id="lb">
-  <img id="latest" alt="">
+  <div id="lbMain">
+    <img id="latest" alt="">
+    <aside id="share">
+      <div id="shareOff">
+        <h3>📲 مشاركة الصورة بالـ QR</h3>
+        <div id="shareOffTxt">دي ميزة اختيارية بتحتاج <b>السيرفر المحلي</b> على اللاب. نزّله من صفحة Releases وشغّله، وبعدها افتح الـ booth من <code>localhost:8765</code>. تقدر تكمّل شغل من غيره عادي وتحمّل الصورة بزرار "تحميل".</div>
+        <a id="shareOffLink" href="#" target="_blank" rel="noopener">⬇️ صفحة التحميل</a>
+      </div>
+      <div id="shareOn">
+      <h3>📲 صورتك على موبايلك</h3>
+      <div id="shareQR"></div>
+      <div id="shareHow">امسح الـ QR بكاميرا الموبايل (وهو على Wi-Fi الـ booth) وهتفتح صورتك وتحفظها</div>
+      <div id="shareSt"></div>
+      </div>
+    </aside>
+  </div>
   <div class="row">
     <button id="dl" class="primary">تحميل</button>
     <button id="delSel" class="danger">مسح</button>
@@ -950,9 +975,9 @@ async function capture() {
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   renderCard(c.getContext("2d"), 1, false);
   const blob = await new Promise(r => framePrint(c, prefs.useFrame && frameState === "ok").toBlob(r, "image/jpeg", 0.93));
-  const rec = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 6), ts: Date.now(), blob };
-  photos.push({ id: rec.id, url: URL.createObjectURL(blob) }); sel = photos.length - 1; justAdded = sel;
-  dbPut(rec); saveToFolder(rec);
+  const rec = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 6), ts: Date.now(), blob, token: rndStr(20) };
+  photos.push({ id: rec.id, ts: rec.ts, url: URL.createObjectURL(blob), token: rec.token }); sel = photos.length - 1; justAdded = sel;
+  dbPut(rec); saveToFolder(rec); uploadShare(photos[sel]);
   const f = $("flash"); f.style.transition = "none"; f.style.opacity = .6;
   requestAnimationFrame(() => { f.style.transition = "opacity .4s"; f.style.opacity = 0; });
   render(); setStatus("📸 تم التصوير!");
@@ -966,7 +991,7 @@ function deletePhoto(i) {
   if (pending.has(i)) return; pending.add(i);
   document.querySelector(`#board [data-i="${i}"]`)?.classList.add("gone");
   setTimeout(() => {
-    pending.delete(i); const [gone] = photos.splice(i, 1); URL.revokeObjectURL(gone.url); dbDel(gone.id);
+    pending.delete(i); const [gone] = photos.splice(i, 1); URL.revokeObjectURL(gone.url); dbDel(gone.id); dropShare(gone);
     if (sel === i) sel = Math.min(i, photos.length - 1); else if (sel > i) sel--;
     render();
   }, 350);
@@ -979,10 +1004,47 @@ function render() {
   if (sel >= photos.length) sel = photos.length - 1;
   $("empty").style.display = photos.length ? "none" : "flex";
   $("clearAll").style.display = $("collageBtn").style.display = $("collageBtn2").style.display = photos.length ? "inline-block" : "none";
-  if (!photos.length) closeLB(); else if ($("lb").classList.contains("open") && lbMode === "photo") { lbUrl = photos[sel].url; $("latest").src = lbUrl; }
+  if (!photos.length) closeLB(); else if ($("lb").classList.contains("open") && lbMode === "photo") { lbUrl = photos[sel].url; $("latest").src = lbUrl; showShare(); }
   $("board").innerHTML = photos.map((p, i) =>
     `<div class="th${i === justAdded ? " new" : ""}" data-i="${i}" style="--r:${rot(i)}deg"><img src="${p.url}"><button class="x" data-x="${i}" title="مسح">✕</button></div>`).reverse().join("");
   justAdded = -1;
+}
+
+// ---- per-photo share: a long random link in a QR beside the enlarged photo (needs lan-server.js) ----
+const rndStr = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
+async function ensureShare(p) {                          // older photos get a link the first time they are opened
+  if (p.token) return;
+  p.token = rndStr(20);
+  try { const blob = await (await fetch(p.url)).blob(); await dbPut({ id: p.id, ts: p.ts || Date.now(), blob, token: p.token }); } catch {}
+}
+async function uploadShare(p) {
+  if (!lan?.ip || !p.token) return false;
+  if (p.shared) return true;
+  try {
+    const blob = await (await fetch(p.url)).blob();
+    const r = await fetch(`/photo/${p.token}`, { method: "PUT", body: blob });
+    p.shared = r.ok;
+  } catch { p.shared = false; }
+  return p.shared;
+}
+const dropShare = p => { if (lan?.ip && p?.token) fetch(`/photo/${p.token}`, { method: "DELETE" }).catch(() => {}); };
+async function showShare() {
+  const box = $("share"), p = lbMode === "photo" ? photos[sel] : null;
+  $("lb").dataset.mode = lbMode;
+  if (!p) { box.style.display = "none"; return; }
+  if (!lan?.ip) {                                        // no local server: sharing is optional, just say how to get it
+    box.style.display = "block"; $("shareOn").style.display = "none"; $("shareOff").style.display = "block";
+    $("shareOffLink").href = CONFIG.releaseUrl || "https://github.com/MaximusAshraf/photo-booth/releases/latest";
+    return;
+  }
+  box.style.display = "block";
+  $("shareOn").style.display = "block"; $("shareOff").style.display = "none";
+  await ensureShare(p); if (photos[sel] !== p) return;
+  try { const qr = qrcode(0, "M"); qr.addData(`http://${lan.ip}:${lan.httpPort}/p/${p.token}`); qr.make(); $("shareQR").innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); }
+  catch { $("shareQR").textContent = ""; }
+  $("shareSt").textContent = p.shared ? "✓ جاهزة على الـ Wi-Fi" : "⏳ بترفع…";
+  const ok = await uploadShare(p);
+  if (photos[sel] === p) $("shareSt").textContent = ok ? "✓ جاهزة على الـ Wi-Fi" : "⚠️ مقدرتش أرفعها — افتح الـ booth من http://localhost:8765";
 }
 
 let lbMode = "photo", lbUrl = "", lbName = "";
@@ -990,6 +1052,7 @@ function openLB() {
   if (sel < 0) return;
   lbMode = "photo"; lbUrl = photos[sel].url; lbName = `photo-${Date.now()}.jpg`;
   $("latest").src = lbUrl; $("delSel").style.display = ""; $("lb").classList.add("open");
+  showShare();
 }
 function closeLB() {
   $("lb").classList.remove("open");
@@ -1054,7 +1117,7 @@ function paintBackdrop(x, w, ch, rows) {
 }
 async function showCollage(c, n, name) {           // canvas -> JPEG -> lightbox with a download button
   const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.9));
-  lbMode = "collage"; lbUrl = URL.createObjectURL(blob); lbName = `${name}-${Date.now()}.jpg`;
+  lbMode = "collage"; showShare(); lbUrl = URL.createObjectURL(blob); lbName = `${name}-${Date.now()}.jpg`;
   $("latest").src = lbUrl; $("delSel").style.display = "none"; $("lb").classList.add("open");
   setStatus(`🧩 الكولاج جاهز (${n} صورة)`);
 }
@@ -1102,7 +1165,7 @@ document.addEventListener("click", e => {                 // click anywhere else
 });
 $("dl").onclick = () => { if (!lbUrl) return; const a = document.createElement("a"); a.href = lbUrl; a.download = lbName; a.click(); };
 $("delSel").onclick = () => { deletePhoto(sel); closeLB(); };
-$("clearAll").onclick = () => { if (photos.length && confirm(`مسح كل الصور (${photos.length})؟`)) { photos.forEach(p => URL.revokeObjectURL(p.url)); photos.length = 0; sel = -1; dbClear(); render(); setStatus("🗑️ اتمسحوا كلهم"); } };
+$("clearAll").onclick = () => { if (photos.length && confirm(`مسح كل الصور (${photos.length})؟`)) { photos.forEach(p => { URL.revokeObjectURL(p.url); dropShare(p); }); photos.length = 0; sel = -1; dbClear(); render(); setStatus("🗑️ اتمسحوا كلهم"); } };
 $("gestOn").onchange = () => { okSince = delSince = 0; $("bar").style.width = 0; setStatus($("gestOn").checked ? "الإيماءات شغّالة 👌" : "الإيماءات متوقفة — Enter أو الأزرار"); };
 $("manualShot").onclick = () => running && !counting && startCountdown();
 $("manualDel").onclick = deleteLast;
@@ -1153,7 +1216,7 @@ $("pickDir").onclick = async () => {
     navigator.storage?.persist?.();
     if (hasPicker) { dirHandle = (await idb("kv", "readonly", s => s.get("dir"))) || null; if (dirHandle) $("dirName").textContent = "📁 " + dirHandle.name; }
     const recs = (await dbAll()).sort((a, b) => a.ts - b.ts);
-    for (const r of recs) photos.push({ id: r.id, url: URL.createObjectURL(r.blob) });
+    for (const r of recs) photos.push({ id: r.id, ts: r.ts, url: URL.createObjectURL(r.blob), token: r.token });
     sel = photos.length - 1; render();
     if (recs.length) setStatus(`رجّعت ${recs.length} صورة محفوظة`);
   } catch (e) { console.warn("storage unavailable", e); }
