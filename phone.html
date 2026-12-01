@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>كاميرا الموبايل — Photo Booth</title>
+<style>
+  :root { --acc:#0b4a8a; --bg:#f2f6fb; --ok:#16a34a; --bad:#dc2626; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:#0f2745; font-family:-apple-system,"SF Arabic",system-ui,sans-serif; min-height:100vh; display:flex; justify-content:center; }
+  main { width:100%; max-width:480px; padding:16px 16px calc(24px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:14px; }
+  h1 { font-size:20px; margin:6px 0 0; color:var(--acc); }
+  .stage { position:relative; width:100%; aspect-ratio:3/4; max-height:60vh; background:#0b1b2e; border-radius:16px; overflow:hidden; }
+  video { width:100%; height:100%; object-fit:cover; }
+  .hint-over { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#9db4cf; font-size:15px; text-align:center; padding:20px; }
+  #st { padding:10px 14px; border-radius:12px; background:#fff; border:1px solid #d7e3f1; font-size:15px; text-align:center; }
+  #st.ok { background:#e8f7ee; border-color:#b8e6c9; color:#14532d; }
+  #st.bad { background:#fdecec; border-color:#f5c2c2; color:#7f1d1d; }
+  .row { display:flex; gap:10px; }
+  button { flex:1; border:0; border-radius:12px; padding:14px 12px; font-size:16px; font-weight:700; background:#dbe7f5; color:#0f2745; }
+  button.primary { background:var(--acc); color:#fff; }
+  button:disabled { opacity:.45; }
+  #shoot { width:100%; flex:none; font-size:22px; padding:18px; border-radius:16px; background:#16a34a; color:#fff; }
+  #shoot:active { transform:scale(.98); }
+  #cnt { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:140px; font-weight:800; color:#fff; text-shadow:0 4px 24px #000a; pointer-events:none; }
+  #flash { position:absolute; inset:0; background:#fff; opacity:0; pointer-events:none; transition:opacity .4s; }
+  p.hint { margin:0; font-size:13px; line-height:1.7; color:#52688a; }
+</style>
+</head>
+<body>
+<main>
+  <h1>📱 كاميرا للـ Photo Booth</h1>
+  <div class="stage">
+    <video id="pv" playsinline muted autoplay></video>
+    <div class="hint-over" id="over">اضغط "ابدأ البث" وسمّح بالكاميرا</div>
+    <div id="cnt"></div>
+    <div id="flash"></div>
+  </div>
+  <div id="st">جاهز</div>
+  <button id="shoot" disabled>📸 صوّر</button>
+  <div class="row">
+    <button id="go" class="primary">▶ ابدأ البث</button>
+    <button id="flip" disabled>🔄 اقلب الكاميرا</button>
+  </div>
+  <p class="hint">سيب الشاشة شغّالة وحط الموبايل على ترايبود (والأفضل واقف بالطول)، ويفضّل يكون على الشاحن. الصورة بتروح مباشرة للـ Mac على نفس الـ Wi-Fi ومبتعدّيش على الإنترنت.</p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const room = new URLSearchParams(location.search).get("room") || "";
+let facing = "user", stream = null, pc = null, es = null, sid = "", wake = null;
+
+const setSt = (t, cls = "") => { const e = $("st"); e.textContent = t; e.className = cls; };
+const post = m => fetch(`/sig/${room}/phone`, { method: "POST", body: JSON.stringify(m) }).catch(() => {});
+
+async function getStream() {
+  return navigator.mediaDevices.getUserMedia({
+    video: { facingMode: { ideal: facing }, width: { ideal: 1080 }, height: { ideal: 1920 }, frameRate: { ideal: 30 } }, audio: false
+  });
+}
+function noteFacing() { facing = stream.getVideoTracks()[0].getSettings().facingMode || facing; }
+
+async function lockScreen() { try { wake = await navigator.wakeLock?.request("screen"); } catch {} }
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && stream) lockScreen(); });
+
+const buzz = () => { try { navigator.vibrate?.(120); } catch {} };
+function flash() { const f = $("flash"); f.style.transition = "none"; f.style.opacity = .85; requestAnimationFrame(() => { f.style.transition = "opacity .5s"; f.style.opacity = 0; }); }
+function shootBusy(b) { $("shoot").disabled = b || !ready; }
+let ready = false;                                          // true while the connection to the booth is up
+function shoot() { shootBusy(true); setSt("بعتّ طلب التصوير…"); post({ type: "shoot" }); setTimeout(() => shootBusy(false), 8000); }
+$("shoot").onclick = shoot;
+
+async function start() {
+  if (!room) { setSt("الرابط ناقص — امسح الـ QR تاني", "bad"); return; }
+  if (!navigator.mediaDevices?.getUserMedia) { setSt("المتصفح مش بيسمح بالكاميرا هنا. افتح الرابط بـ https وكمّل بعد تحذير الشهادة", "bad"); return; }
+  $("go").disabled = true; setSt("بفتح الكاميرا…");
+  try { stream = await getStream(); }
+  catch (e) { setSt("مقدرتش أفتح الكاميرا: " + (e.message || e.name), "bad"); $("go").disabled = false; return; }
+  noteFacing();
+  $("pv").srcObject = stream; $("over").style.display = "none"; $("flip").disabled = false;
+  lockScreen(); connectSignal();
+}
+
+function connectSignal() {
+  setSt("بتواصل مع الـ booth…");
+  es = new EventSource(`/sig/${room}/phone`);
+  es.onopen = () => offer();                                      // (also runs again after a dropped connection)
+  es.onerror = () => setSt("الاتصال بالـ Mac اتقطع — بحاول تاني…", "bad");
+  es.onmessage = async ev => {
+    const m = JSON.parse(ev.data);
+    try {
+      if (m.type === "peer-joined" && m.role === "booth") offer();          // the booth page was (re)opened
+      else if (m.type === "count") { $("cnt").textContent = m.n; setSt("📸 جاهز… " + m.n, "ok"); }
+      else if (m.type === "shot") { $("cnt").textContent = ""; flash(); setSt("✓ اتصورت! 🎉", "ok"); buzz(); shootBusy(false); }
+      else if (m.type === "busy") { setSt("⚠️ " + (m.why || "الـ booth مش جاهز"), "bad"); shootBusy(false); }
+      else if (m.type === "answer" && m.sid === sid) await pc.setRemoteDescription(m.sdp);
+      else if (m.type === "ice" && m.sid === sid) await pc.addIceCandidate(m.candidate);
+    } catch (e) { console.warn(e); }
+  };
+}
+
+async function offer() {
+  if (!stream) return;
+  try { pc?.close(); } catch {}
+  const my = sid = Math.random().toString(36).slice(2), live = () => my === sid;      // a newer offer() supersedes this one
+  const peer = pc = new RTCPeerConnection({ iceServers: [] });                         // same Wi-Fi only: no STUN/TURN needed
+  stream.getTracks().forEach(t => peer.addTrack(t, stream));
+  peer.onicecandidate = e => { if (e.candidate && live()) post({ type: "ice", sid: my, candidate: e.candidate }); };
+  peer.onconnectionstatechange = () => {
+    if (!live()) return;
+    const st = peer.connectionState;
+    ready = st === "connected"; $("shoot").disabled = !ready;
+    if (st === "connected") setSt("✓ متصل — دوس 📸 صوّر", "ok");
+    else if (st === "failed") { setSt("الاتصال فشل — تأكد إن الاتنين على نفس الـ Wi-Fi", "bad"); setTimeout(() => live() && offer(), 2500); }
+    else if (st === "disconnected") setSt("الاتصال اتقطع… بحاول", "bad");
+    else setSt("بوصّل…");
+  };
+  await post({ type: "hello", facing }); if (!live()) return;
+  const o = await peer.createOffer(); if (!live()) return;
+  await peer.setLocalDescription(o); if (!live()) return;
+  await post({ type: "offer", sid: my, sdp: peer.localDescription });
+  try {                                                                                // LAN has plenty of room: ask for a high bitrate
+    const sender = peer.getSenders().find(x => x.track?.kind === "video"), p = sender.getParameters();
+    p.encodings = p.encodings?.length ? p.encodings : [{}]; p.encodings[0].maxBitrate = 6e6; await sender.setParameters(p);
+  } catch {}
+}
+
+async function flip() {
+  $("flip").disabled = true;
+  const old = stream; facing = facing === "user" ? "environment" : "user";
+  try {
+    stream = await getStream(); noteFacing();
+    $("pv").srcObject = stream;
+    const sender = pc?.getSenders().find(s => s.track?.kind === "video");
+    if (sender) await sender.replaceTrack(stream.getVideoTracks()[0]);
+    old.getTracks().forEach(t => t.stop());
+    post({ type: "hello", facing });
+  } catch (e) { stream = old; setSt("مقدرتش أقلب الكاميرا: " + (e.message || e.name), "bad"); }
+  $("flip").disabled = false;
+}
+
+$("go").onclick = start; $("flip").onclick = flip;
+</script>
+</body>
+</html>

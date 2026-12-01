@@ -21,11 +21,25 @@ Frames, logos and the page colour (taken from a logo or from the frame) can also
 
 The IT Team logo at the top-left is intentionally fixed.
 
+## Use your phone as the camera (over the Wi-Fi, nothing to install)
+
+1. Start the local server (double-click **Start Photo Booth.command**, or run `node lan-server.js`). It needs [Node.js](https://nodejs.org).
+2. Open `http://localhost:8765` on the Mac, then ⚙️ ← 🎮 ← **📱 كاميرا الموبايل (QR)**.
+3. Scan the QR with the phone (same Wi-Fi). The phone browser shows a one-time certificate warning (the server makes its own certificate): *Advanced → continue*. Tap **ابدأ البث** and allow the camera.
+4. The phone appears in the camera list and the booth switches to it automatically.
+
+The video goes straight from the phone to the Mac (WebRTC). The server only relays the small "hello" messages, and nothing leaves your network.
+Phones need `https` for the camera, which is why the server also listens on `https://<mac-ip>:8443`. The first time, macOS may ask to allow incoming connections for Node — choose **Allow**.
+Guest/venue Wi-Fi that blocks devices from seeing each other will not work; use a normal router or your phone's hotspot.
+This only works with `lan-server.js` running (not on GitHub Pages).
+
 ## Run locally
 
 ```bash
-python3 -m http.server 8765
+node lan-server.js
 # open http://localhost:8765
 ```
+
+(`python3 -m http.server 8765` also works for the booth alone, without the phone camera.)
 
 The camera needs `https://` or `localhost`.
