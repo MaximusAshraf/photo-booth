@@ -54,6 +54,11 @@
   .modal.open { display:flex; }
   .modal .box { background:#fff; border-radius:18px; padding:22px; width:min(420px, calc(100% - 32px)); text-align:center; max-height:calc(100vh - 32px); overflow:auto; }
   .modal h3 { margin:0 0 12px; color:var(--acc); }
+  #phoneBtn.off { opacity:.75; }
+  #pqNoLan { display:none; text-align:right; font-size:14px; line-height:1.8; color:var(--fg); }
+  #pqNoLan code { background:var(--btn); padding:1px 6px; border-radius:6px; font-size:12.5px; direction:ltr; display:inline-block; }
+  .modal.nolan #pqNoLan { display:block; margin-bottom:14px; }
+  .modal.nolan #pqCode, .modal.nolan #pqStatus, .modal.nolan #pqUrl, .modal.nolan .steps.lan { display:none; }
   #pqCode svg { width:260px; height:260px; max-width:100%; }
   .steps { text-align:right; font-size:13.5px; line-height:1.8; color:var(--mut); margin:12px 0; padding-inline-start:20px; }
   #pqUrl { font-size:11px; color:var(--mut); word-break:break-all; margin-bottom:10px; user-select:all; }
@@ -128,7 +133,7 @@
       <label>الكاميرا: <select id="camSel"><option value="">الكاميرا الافتراضية</option></select></label>
       <label style="margin-top:8px"><input type="checkbox" id="mirror" checked> عكس الصورة (مراية)</label>
       <div class="hint">وصّل الموبايل بالكابل وهيظهر في القايمة. الكاميرا الخلفية في الموبايل غالبًا بتحتاج عكس الصورة مقفول.</div>
-      <div class="row" style="margin:8px 0 0"><button id="camRefresh">🔄 حدّث القايمة</button><button id="phoneBtn" class="primary" style="display:none">📱 كاميرا الموبايل (QR)</button></div>
+      <div class="row" style="margin:8px 0 0"><button id="camRefresh">🔄 حدّث القايمة</button><button id="phoneBtn" class="primary">📱 كاميرا الموبايل (QR)</button></div>
     </div>
     <div class="grp">
       <h3>الإيماءات</h3>
@@ -233,7 +238,16 @@
   <div class="box">
     <h3>📱 كاميرا الموبايل</h3>
     <div id="pqCode"></div>
-    <ol class="steps">
+    <div id="pqNoLan">
+      <b>📴 الميزة دي بتشتغل مع السيرفر المحلي بس</b><br>
+      كاميرا الموبايل بتعدّي على الـ Wi-Fi مباشرة بين الموبايل والـ Mac، ومحتاجة سيرفر صغير بيشتغل على الـ Mac (موقع GitHub مفيهوش سيرفر).
+      <ol class="steps" style="margin:8px 0 0">
+        <li>نزّل المشروع من مستودع GitHub (Code ← Download ZIP) وفك الضغط.</li>
+        <li>دوس مرتين على <code>Start Photo Booth.command</code> (أو شغّل <code>node lan-server.js</code>).</li>
+        <li>افتح <code>http://localhost:8765</code> وجرّب الزرار هنا تاني، وهيظهر الـ QR.</li>
+      </ol>
+    </div>
+    <ol class="steps lan">
       <li>الموبايل والـ Mac على <b>نفس الـ Wi-Fi</b>.</li>
       <li>امسح الـ QR بكاميرا الموبايل وافتح اللينك.</li>
       <li>هيظهر تحذير شهادة (مرة واحدة): <b>متقدّم ← كمّل للموقع</b>.</li>
@@ -622,7 +636,7 @@ $("mirror").checked = isMirror(); listCameras();
 let lan = null;
 async function detectLan() {
   try { const r = await fetch("/info", { cache: "no-store" }); if (r.ok) { const j = await r.json(); if (j && "ip" in j) lan = j; } } catch {}
-  $("phoneBtn").style.display = lan?.ip ? "" : "none";
+  $("phoneBtn").classList.toggle("off", !lan?.ip);                 // always visible; without the local server it explains what to do
 }
 function phoneRoom() {
   let r = ""; try { r = localStorage.getItem("booth.room") || ""; } catch {}
@@ -674,7 +688,8 @@ async function onPhoneStream(stream) {
   else { prefs.camId = "phone"; savePrefs(); $("camSel").value = "phone"; setStatus("📱 الموبايل جاهز — دوس \"شغّل الكاميرا\""); }
 }
 function openPhoneDialog() {
-  if (!lan?.ip) return;
+  $("pq").classList.toggle("nolan", !lan?.ip);
+  if (!lan?.ip) { $("pq").classList.add("open"); return; }              // no local server (e.g. the GitHub page): just explain
   connectPhoneSignal();
   const url = `https://${lan.ip}:${lan.httpsPort}/phone.html?room=${phone.room}`;
   try { const qr = qrcode(0, "M"); qr.addData(url); qr.make(); $("pqCode").innerHTML = qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); }
