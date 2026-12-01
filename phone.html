@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>كاميرا الموبايل — Photo Booth</title>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <style>
   :root { --acc:#0b4a8a; --bg:#f2f6fb; --ok:#16a34a; --bad:#dc2626; }
   * { box-sizing:border-box; }
@@ -20,11 +21,16 @@
   button { flex:1; border:0; border-radius:12px; padding:14px 12px; font-size:16px; font-weight:700; background:#dbe7f5; color:#0f2745; }
   button.primary { background:var(--acc); color:#fff; }
   button:disabled { opacity:.45; }
+  p.hint { margin:0; font-size:13px; line-height:1.7; color:#52688a; }
   #shoot { width:100%; flex:none; font-size:22px; padding:18px; border-radius:16px; background:#16a34a; color:#fff; }
   #shoot:active { transform:scale(.98); }
   #cnt { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:140px; font-weight:800; color:#fff; text-shadow:0 4px 24px #000a; pointer-events:none; }
   #flash { position:absolute; inset:0; background:#fff; opacity:0; pointer-events:none; transition:opacity .4s; }
-  p.hint { margin:0; font-size:13px; line-height:1.7; color:#52688a; }
+  #ans { display:none; background:#fff; border:2px solid var(--acc); border-radius:16px; padding:14px; text-align:center; }
+  #ans.show { display:block; }
+  #ansQR svg { width:100%; max-width:380px; height:auto; background:#fff; }
+  #ans b { color:var(--acc); }
+  #ans textarea { width:100%; height:54px; font-size:11px; direction:ltr; border:1px solid #d7e3f1; border-radius:8px; margin-top:8px; }
 </style>
 </head>
 <body>
@@ -32,26 +38,59 @@
   <h1>📱 كاميرا للـ Photo Booth</h1>
   <div class="stage">
     <video id="pv" playsinline muted autoplay></video>
-    <div class="hint-over" id="over">اضغط "ابدأ البث" وسمّح بالكاميرا</div>
+    <div class="hint-over" id="over">اضغط "ابدأ" وسمّح بالكاميرا</div>
     <div id="cnt"></div>
     <div id="flash"></div>
   </div>
   <div id="st">جاهز</div>
   <button id="shoot" disabled>📸 صوّر</button>
   <div class="row">
-    <button id="go" class="primary">▶ ابدأ البث</button>
+    <button id="go" class="primary">▶ ابدأ</button>
     <button id="flip" disabled>🔄 اقلب الكاميرا</button>
   </div>
-  <p class="hint">سيب الشاشة شغّالة وحط الموبايل على ترايبود (والأفضل واقف بالطول)، ويفضّل يكون على الشاحن. الصورة بتروح مباشرة للـ Mac على نفس الـ Wi-Fi ومبتعدّيش على الإنترنت.</p>
+
+  <div id="ans">
+    <div><b>وجّه الشاشة دي لكاميرا اللاب</b> (من حوالي 20-30 سم) لحد ما الـ booth يلقطها.</div>
+    <div id="ansQR"></div>
+    <details><summary style="font-size:12px;color:#52688a">الكود كنص</summary><textarea id="ansTxt" readonly></textarea></details>
+  </div>
+
+  <p class="hint">سيب الشاشة شغّالة وحط الموبايل على ترايبود (والأفضل واقف بالطول)، ويفضّل يكون على الشاحن. الصورة بتروح مباشرة للـ Mac على نفس الـ Wi-Fi ومبتعدّيش على أي سيرفر.</p>
 </main>
 
 <script>
 const $ = id => document.getElementById(id);
-const room = new URLSearchParams(location.search).get("room") || "";
-let facing = "user", stream = null, pc = null, es = null, sid = "", wake = null;
+const room = new URLSearchParams(location.search).get("room") || "";                 // fast mode (lan-server.js)
+const hashP = new URLSearchParams(location.hash.slice(1));
+const offerPayload = hashP.get("o"), compactPayload = hashP.get("c");                  // serverless mode: the laptop's QR carries its offer (c = compact form)
+const P2P = !!(offerPayload || compactPayload);
+let facing = "user", stream = null, pc = null, es = null, sid = "", wake = null, dc = null, ready = false;
 
 const setSt = (t, cls = "") => { const e = $("st"); e.textContent = t; e.className = cls; };
 const post = m => fetch(`/sig/${room}/phone`, { method: "POST", body: JSON.stringify(m) }).catch(() => {});
+const send = m => { if (P2P) { if (dc?.readyState === "open") dc.send(JSON.stringify(m)); } else post(m); };
+
+// ---- helpers shared with the booth page ----
+const b64u = u8 => btoa(String.fromCharCode(...u8)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = t => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+async function pack(str) {
+  const raw = new TextEncoder().encode(str);
+  if (typeof CompressionStream === "undefined") return "r" + b64u(raw);
+  const out = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+  return "z" + b64u(out);
+}
+async function unpack(t) {
+  const bytes = unb64u(t.slice(1));
+  if (t[0] === "r") return new TextDecoder().decode(bytes);
+  return new TextDecoder().decode(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+}
+function iceComplete(p, ms = 4000) {
+  return new Promise(res => {
+    if (p.iceGatheringState === "complete") return res();
+    const done = () => { if (p.iceGatheringState === "complete") { p.removeEventListener("icegatheringstatechange", done); res(); } };
+    p.addEventListener("icegatheringstatechange", done); setTimeout(res, ms);
+  });
+}
 
 async function getStream() {
   return navigator.mediaDevices.getUserMedia({
@@ -63,24 +102,94 @@ function noteFacing() { facing = stream.getVideoTracks()[0].getSettings().facing
 async function lockScreen() { try { wake = await navigator.wakeLock?.request("screen"); } catch {} }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && stream) lockScreen(); });
 
+// ---- messages from the booth (countdown, "photo taken", "busy") ----
 const buzz = () => { try { navigator.vibrate?.(120); } catch {} };
 function flash() { const f = $("flash"); f.style.transition = "none"; f.style.opacity = .85; requestAnimationFrame(() => { f.style.transition = "opacity .5s"; f.style.opacity = 0; }); }
 function shootBusy(b) { $("shoot").disabled = b || !ready; }
-let ready = false;                                          // true while the connection to the booth is up
-function shoot() { shootBusy(true); setSt("بعتّ طلب التصوير…"); post({ type: "shoot" }); setTimeout(() => shootBusy(false), 8000); }
-$("shoot").onclick = shoot;
+function onBoothMsg(m) {
+  if (m.type === "count") { $("cnt").textContent = m.n; setSt("📸 جاهز… " + m.n, "ok"); }
+  else if (m.type === "shot") { $("cnt").textContent = ""; flash(); setSt("✓ اتصورت! 🎉", "ok"); buzz(); shootBusy(false); }
+  else if (m.type === "busy") { setSt("⚠️ " + (m.why || "الـ booth مش جاهز"), "bad"); shootBusy(false); }
+}
+$("shoot").onclick = () => { shootBusy(true); setSt("بعتّ طلب التصوير…"); send({ type: "shoot" }); setTimeout(() => shootBusy(false), 8000); };
+
+function onState(peer, live) {                                     // one place for the connection status text
+  if (!live()) return;
+  const st = peer.connectionState;
+  ready = st === "connected"; $("shoot").disabled = !ready;
+  if (st === "connected") { setSt("✓ متصل — دوس 📸 صوّر", "ok"); $("ans").classList.remove("show"); }
+  else if (st === "failed") {
+    if (P2P) setSt("الاتصال فشل — تأكد إن الاتنين على نفس الـ Wi-Fi، وامسح QR اللاب من الأول", "bad");
+    else { setSt("الاتصال فشل — تأكد إن الاتنين على نفس الـ Wi-Fi", "bad"); setTimeout(() => live() && offer(), 2500); }
+  }
+  else if (st === "disconnected") setSt("الاتصال اتقطع… بحاول", "bad");
+  else if (!(P2P && st === "new")) setSt("بوصّل…");
+}
+async function setBitrate(peer) {                                   // LAN has plenty of room: ask for a high bitrate
+  try {
+    const sender = peer.getSenders().find(x => x.track?.kind === "video"), p = sender.getParameters();
+    p.encodings = p.encodings?.length ? p.encodings : [{}]; p.encodings[0].maxBitrate = 6e6; await sender.setParameters(p);
+  } catch {}
+}
 
 async function start() {
-  if (!room) { setSt("الرابط ناقص — امسح الـ QR تاني", "bad"); return; }
-  if (!navigator.mediaDevices?.getUserMedia) { setSt("المتصفح مش بيسمح بالكاميرا هنا. افتح الرابط بـ https وكمّل بعد تحذير الشهادة", "bad"); return; }
+  if (!P2P && !room) { setSt("الرابط ناقص — امسح الـ QR تاني", "bad"); return; }
+  if (!navigator.mediaDevices?.getUserMedia) { setSt("المتصفح مش بيسمح بالكاميرا هنا. افتح الرابط بـ https", "bad"); return; }
   $("go").disabled = true; setSt("بفتح الكاميرا…");
   try { stream = await getStream(); }
   catch (e) { setSt("مقدرتش أفتح الكاميرا: " + (e.message || e.name), "bad"); $("go").disabled = false; return; }
   noteFacing();
   $("pv").srcObject = stream; $("over").style.display = "none"; $("flip").disabled = false;
-  lockScreen(); connectSignal();
+  lockScreen();
+  if (P2P) connectP2P().catch(e => { console.error(e); setSt("حصل خطأ في الربط: " + (e.message || e), "bad"); });
+  else connectSignal();
 }
 
+// Both pages build the same SDP from a handful of values, so the QR only has to carry those values (a much smaller, easier-to-scan code).
+function mkSdp(kind, x) {
+  const hex = Array.from(unb64u(x.f)).map(b => b.toString(16).padStart(2, "0").toUpperCase()).join(":");
+  const cand = (x.c || []).map((c, i) => `a=candidate:${i + 1} 1 udp ${c[2]} ${c[0]} ${c[1]} typ ${c[3] || "host"}`);
+  const setup = kind === "offer" ? "actpass" : (x.s === "p" ? "passive" : "active");
+  const ice = [`a=ice-ufrag:${x.u}`, `a=ice-pwd:${x.p}`, "a=ice-options:trickle", `a=fingerprint:sha-256 ${hex}`, `a=setup:${setup}`];
+  return ["v=0", "o=- 1 2 IN IP4 127.0.0.1", "s=-", "t=0 0", "a=group:BUNDLE 0 1", "a=msid-semantic: WMS",
+    `m=video 9 UDP/TLS/RTP/SAVPF ${x.v} ${x.r}`, "c=IN IP4 0.0.0.0", "a=rtcp:9 IN IP4 0.0.0.0", ...cand, ...ice, "a=mid:0",
+    "a=extmap:2 http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time", "a=extmap:3 urn:3gpp:video-orientation",
+    kind === "offer" ? "a=recvonly" : "a=sendonly", "a=rtcp-mux", "a=rtcp-rsize",
+    `a=rtpmap:${x.v} VP8/90000`, `a=rtcp-fb:${x.v} goog-remb`, `a=rtcp-fb:${x.v} ccm fir`, `a=rtcp-fb:${x.v} nack`, `a=rtcp-fb:${x.v} nack pli`,
+    `a=rtpmap:${x.r} rtx/90000`, `a=fmtp:${x.r} apt=${x.v}`,
+    "m=application 9 UDP/DTLS/SCTP webrtc-datachannel", "c=IN IP4 0.0.0.0", ...ice, "a=mid:1", "a=sctp-port:5000", "a=max-message-size:262144", ""].join("\r\n");
+}
+
+// =============== serverless mode: answer the laptop's offer, show our answer as a QR ===============
+// The laptop already knows everything about the call except OUR ICE login, certificate fingerprint and addresses,
+// so the QR carries just those (~250 chars = a big, easy-to-scan code) and the laptop rebuilds the answer itself.
+function extractAnswer(sdp) {
+  const L = sdp.split("\r\n"), get = k => (L.find(l => l.startsWith(k)) || "").slice(k.length);
+  const fp = get("a=fingerprint:sha-256 ");
+  const c = L.filter(l => l.startsWith("a=candidate:")).map(l => l.slice(12).split(" ")).filter(t => t[2].toLowerCase() === "udp")
+    .map(t => [t[4], +t[5], +t[3], t[7]]);                                     // [address, port, priority, type]
+  return { u: get("a=ice-ufrag:"), p: get("a=ice-pwd:"), f: b64u(Uint8Array.from(fp.split(":").map(h => parseInt(h, 16)))), s: /a=setup:passive/.test(sdp) ? "p" : "a", c };
+}
+async function connectP2P() {
+  setSt("بجهّز الربط…");
+  const my = sid = Math.random().toString(36).slice(2), live = () => my === sid;
+  const peer = pc = new RTCPeerConnection({ iceServers: [] });                         // same Wi-Fi only
+  peer.ondatachannel = e => { dc = e.channel; dc.onopen = () => send({ type: "hello", facing }); dc.onmessage = ev => onBoothMsg(JSON.parse(ev.data)); };
+  peer.onconnectionstatechange = () => onState(peer, live);
+  const offerSdp = compactPayload ? mkSdp("offer", JSON.parse(await unpack(compactPayload))) : await unpack(offerPayload);
+  await peer.setRemoteDescription({ type: "offer", sdp: offerSdp });
+  stream.getTracks().forEach(t => peer.addTrack(t, stream));
+  await peer.setLocalDescription(await peer.createAnswer());
+  await iceComplete(peer);
+  const code = "PBA2:" + await pack(JSON.stringify(extractAnswer(peer.localDescription.sdp)));
+  const qr = qrcode(0, "L"); qr.addData(code); qr.make();
+  $("ansQR").innerHTML = qr.createSvgTag({ cellSize: 6, margin: 3, scalable: true });
+  $("ansTxt").value = code; $("ans").classList.add("show");
+  setSt("📷 وجّه QR الموبايل لكاميرا اللاب", "ok");
+  setBitrate(peer);
+}
+
+// =============== fast mode: relay through lan-server.js ===============
 function connectSignal() {
   setSt("بتواصل مع الـ booth…");
   es = new EventSource(`/sig/${room}/phone`);
@@ -90,39 +199,25 @@ function connectSignal() {
     const m = JSON.parse(ev.data);
     try {
       if (m.type === "peer-joined" && m.role === "booth") offer();          // the booth page was (re)opened
-      else if (m.type === "count") { $("cnt").textContent = m.n; setSt("📸 جاهز… " + m.n, "ok"); }
-      else if (m.type === "shot") { $("cnt").textContent = ""; flash(); setSt("✓ اتصورت! 🎉", "ok"); buzz(); shootBusy(false); }
-      else if (m.type === "busy") { setSt("⚠️ " + (m.why || "الـ booth مش جاهز"), "bad"); shootBusy(false); }
       else if (m.type === "answer" && m.sid === sid) await pc.setRemoteDescription(m.sdp);
       else if (m.type === "ice" && m.sid === sid) await pc.addIceCandidate(m.candidate);
+      else onBoothMsg(m);
     } catch (e) { console.warn(e); }
   };
 }
-
 async function offer() {
   if (!stream) return;
   try { pc?.close(); } catch {}
   const my = sid = Math.random().toString(36).slice(2), live = () => my === sid;      // a newer offer() supersedes this one
-  const peer = pc = new RTCPeerConnection({ iceServers: [] });                         // same Wi-Fi only: no STUN/TURN needed
+  const peer = pc = new RTCPeerConnection({ iceServers: [] });
   stream.getTracks().forEach(t => peer.addTrack(t, stream));
   peer.onicecandidate = e => { if (e.candidate && live()) post({ type: "ice", sid: my, candidate: e.candidate }); };
-  peer.onconnectionstatechange = () => {
-    if (!live()) return;
-    const st = peer.connectionState;
-    ready = st === "connected"; $("shoot").disabled = !ready;
-    if (st === "connected") setSt("✓ متصل — دوس 📸 صوّر", "ok");
-    else if (st === "failed") { setSt("الاتصال فشل — تأكد إن الاتنين على نفس الـ Wi-Fi", "bad"); setTimeout(() => live() && offer(), 2500); }
-    else if (st === "disconnected") setSt("الاتصال اتقطع… بحاول", "bad");
-    else setSt("بوصّل…");
-  };
+  peer.onconnectionstatechange = () => onState(peer, live);
   await post({ type: "hello", facing }); if (!live()) return;
   const o = await peer.createOffer(); if (!live()) return;
   await peer.setLocalDescription(o); if (!live()) return;
   await post({ type: "offer", sid: my, sdp: peer.localDescription });
-  try {                                                                                // LAN has plenty of room: ask for a high bitrate
-    const sender = peer.getSenders().find(x => x.track?.kind === "video"), p = sender.getParameters();
-    p.encodings = p.encodings?.length ? p.encodings : [{}]; p.encodings[0].maxBitrate = 6e6; await sender.setParameters(p);
-  } catch {}
+  setBitrate(peer);
 }
 
 async function flip() {
@@ -134,12 +229,13 @@ async function flip() {
     const sender = pc?.getSenders().find(s => s.track?.kind === "video");
     if (sender) await sender.replaceTrack(stream.getVideoTracks()[0]);
     old.getTracks().forEach(t => t.stop());
-    post({ type: "hello", facing });
+    send({ type: "hello", facing });
   } catch (e) { stream = old; setSt("مقدرتش أقلب الكاميرا: " + (e.message || e.name), "bad"); }
   $("flip").disabled = false;
 }
 
 $("go").onclick = start; $("flip").onclick = flip;
+if (P2P) $("over").textContent = 'اضغط "ابدأ" وسمّح بالكاميرا، وبعدين هيظهر QR وجّهه للاب';
 </script>
 </body>
 </html>

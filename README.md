@@ -33,6 +33,18 @@ Phones need `https` for the camera, which is why the server also listens on `htt
 Guest/venue Wi-Fi that blocks devices from seeing each other will not work; use a normal router or your phone's hotspot.
 This only works with `lan-server.js` running (not on GitHub Pages).
 
+## Use your phone as the camera WITHOUT any server (two QR codes)
+
+Works from the GitHub page itself (or from `localhost`). Nothing to install on the phone or the laptop.
+
+1. Start the booth camera (**شغّل الكاميرا**), then ⚙️ ← 🎮 ← **📱 كاميرا الموبايل (QR)**.
+2. Scan the QR on the screen with the phone's camera and open the link (phone and laptop on the same Wi-Fi; the phone needs internet to load the page).
+3. Tap **ابدأ** on the phone and allow the camera.
+4. The phone now shows a **QR**: hold it about 20–30 cm in front of the laptop's webcam until the booth picks it up.
+5. Done — the phone becomes a camera in the booth, with a **📸 صوّر** button on the phone.
+
+Under the hood this is WebRTC. The two QR codes only carry the little the other side cannot guess (ICE login, certificate fingerprint, addresses), so they stay small and scannable.
+
 ## Run locally
 
 ```bash
