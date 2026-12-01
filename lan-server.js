@@ -75,6 +75,60 @@ function handleSignal(req, res, room, role) {
   res.writeHead(405); res.end();
 }
 
+// ---------- photo sharing: each photo gets a long random link (that link IS the password) ----------
+// PUT/DELETE /photo/<token>   only from this Mac (the booth page)   -> store / remove a photo
+// GET  /p/<token>             the little page a phone opens
+// GET  /photo/<token>         the JPEG; guessing links is rate-limited per device
+const SHARE_DIR = path.join(ROOT, "shared");
+const SHARE_MS = (+process.env.SHARE_MINUTES || 360) * 60e3;          // links expire (default 6 hours)
+const TOKEN_RE = /^[a-z0-9]{20}$/;
+const shares = new Map();                                              // token -> { t }
+const misses = new Map();                                              // ip -> timestamps of unknown-link requests
+fs.mkdirSync(SHARE_DIR, { recursive: true });
+const isLocal = a => a === "127.0.0.1" || a === "::1" || a === "::ffff:127.0.0.1";
+function dropShare(tok) { shares.delete(tok); for (const ext of [".jpg", ".json"]) fs.rm(path.join(SHARE_DIR, tok + ext), () => {}); }
+function loadShares() {
+  for (const f of fs.readdirSync(SHARE_DIR)) {
+    if (!f.endsWith(".json")) continue;
+    const tok = f.slice(0, -5);
+    try { const m = JSON.parse(fs.readFileSync(path.join(SHARE_DIR, f), "utf8")); if (TOKEN_RE.test(tok) && Date.now() - m.t < SHARE_MS) shares.set(tok, { t: m.t }); else dropShare(tok); }
+    catch { dropShare(tok); }
+  }
+}
+loadShares();
+setInterval(() => { for (const [tok, m] of shares) if (Date.now() - m.t > SHARE_MS) dropShare(tok); misses.clear(); }, 60e3);
+
+function readBody(req, max, cb) {
+  const chunks = []; let n = 0, dead = false;
+  req.on("data", c => { n += c.length; if (n > max) { dead = true; req.destroy(); } else chunks.push(c); });
+  req.on("end", () => { if (!dead) cb(Buffer.concat(chunks)); });
+}
+function handlePhoto(req, res, tok) {
+  const deny = (code, msg) => { res.writeHead(code, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }); res.end(msg); };
+  if (req.method === "PUT" || req.method === "DELETE") {
+    if (!isLocal(req.socket.remoteAddress)) return deny(403, "booth only");      // nobody else on the Wi-Fi can add or remove photos
+    if (req.method === "DELETE") { dropShare(tok); res.writeHead(204); return res.end(); }
+    return readBody(req, 12e6, buf => {
+      if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return deny(400, "not a jpeg");
+      const t = Date.now();
+      fs.writeFileSync(path.join(SHARE_DIR, tok + ".jpg"), buf);
+      fs.writeFileSync(path.join(SHARE_DIR, tok + ".json"), JSON.stringify({ t }));
+      shares.set(tok, { t }); res.writeHead(204); res.end();
+    });
+  }
+  if (req.method === "GET") {
+    const ip = req.socket.remoteAddress, m = shares.get(tok);
+    const bad = misses.get(ip) || [];
+    if (bad.filter(x => Date.now() - x < 60e3).length >= 20) return deny(429, "too many tries, wait a minute");
+    if (!m || Date.now() - m.t > SHARE_MS) { bad.push(Date.now()); misses.set(ip, bad); return deny(404, "not found"); }
+    return fs.readFile(path.join(SHARE_DIR, tok + ".jpg"), (err, data) => {
+      if (err) return deny(404, "not found");
+      res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "no-store" }); res.end(data);
+    });
+  }
+  deny(405, "method not allowed");
+}
+
 // ---------- static files ----------
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css", ".json": "application/json",
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".md": "text/plain; charset=utf-8" };
@@ -83,6 +137,8 @@ function handler(req, res) {
   const url = new URL(req.url, "http://x");
   const parts = url.pathname.split("/").filter(Boolean);
   if (parts[0] === "sig" && parts.length === 3) return handleSignal(req, res, parts[1], parts[2]);
+  if (parts[0] === "photo" && parts.length === 2) { if (TOKEN_RE.test(parts[1])) return handlePhoto(req, res, parts[1]); res.writeHead(404); return res.end("not found"); }
+  if (parts[0] === "p" && TOKEN_RE.test(parts[1] || "") && parts.length === 2) { req.url = "/p.html"; return handler(req, res); }
   if (url.pathname === "/info") {
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     return res.end(JSON.stringify({ ip: IP, httpsPort: HTTPS_PORT, httpPort: HTTP_PORT }));
@@ -90,7 +146,7 @@ function handler(req, res) {
   let rel = decodeURIComponent(url.pathname); if (rel.endsWith("/")) rel += "index.html";
   const file = path.normalize(path.join(ROOT, rel));
   const inRoot = file.startsWith(ROOT + path.sep);
-  const hidden = file.split(path.sep).some(p => p.startsWith(".")) || file.startsWith(CERT_DIR) || /lan-server\.js$/.test(file);
+  const hidden = file.split(path.sep).some(p => p.startsWith(".")) || file.startsWith(CERT_DIR) || file.startsWith(SHARE_DIR) || /lan-server\.js$/.test(file);
   if (!inRoot || hidden) { res.writeHead(404); return res.end("not found"); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end("not found"); }
