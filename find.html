@@ -68,13 +68,23 @@
       <li><b>3</b><span>اختار صورتك<br>ونزّلها</span></li>
     </ul>
     <div class="stack">
-      <label class="btn primary" for="f-cam">📸 صوّر سيلفي</label>
-      <label class="link" for="f-pick" style="cursor:pointer">أو اختار صورة من الموبايل</label>
+      <button id="btn-live" class="primary" hidden>📷 صوّر دلوقتي بالكاميرا</button>
+      <label class="btn primary" for="f-cam" id="lbl-cam">📸 صوّر سيلفي</label>
+      <label class="link" for="f-pick" style="cursor:pointer">أو اختار صورة من الجهاز</label>
     </div>
     <div class="dl" id="dl"><b id="dl-t">📥 بنجهّز البحث…</b><div class="dlbar"><i id="dl-bar"></i></div><small id="dl-s"></small></div>
     <div class="help">🔒 مقارنة وشك بتحصل على موبايلك، والسيلفي بتاعك <b>مبيترفعش</b> في أي مكان: بنبعت بس بصمة أرقام للاب اللي عليه الصور.</div>
     <input id="f-cam" type="file" accept="image/*" capture="user" hidden>
     <input id="f-pick" type="file" accept="image/*" hidden>
+  </div>
+
+  <div class="panel" id="p-cam" hidden>
+    <h1 style="font-size:19px">وشك في نص الكاميرا 🙂</h1>
+    <video id="cam" playsinline muted autoplay style="width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:20px;background:#0b1b2e;transform:scaleX(-1)"></video>
+    <div class="stack">
+      <button id="cam-shot" class="primary">📸 صوّر وادوّر</button>
+      <button id="cam-cancel" class="link">رجوع</button>
+    </div>
   </div>
 
   <div class="panel" id="p-work" hidden>
@@ -213,6 +223,26 @@ async function handleFile(file) {
 }
 $("f-cam").onchange = (e) => { handleFile(e.target.files[0]); e.target.value = ""; };
 $("f-pick").onchange = (e) => { handleFile(e.target.files[0]); e.target.value = ""; };
+// take the selfie right here with the live camera (needs https or localhost, so on a phone over plain http the native camera button above is used)
+const canLive = window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
+let camStream = null;
+if (canLive) {
+  $("btn-live").hidden = false; $("lbl-cam").className = "btn";
+  if (!matchMedia("(pointer: coarse)").matches) $("lbl-cam").hidden = true;        // on a laptop the file-chooser "camera" button would only be confusing
+}
+const stopCam = () => { camStream?.getTracks().forEach(t => t.stop()); camStream = null; };
+$("btn-live").onclick = async () => {
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+    $("cam").srcObject = camStream; await $("cam").play(); show("p-cam");
+  } catch (e) { stopCam(); fail("مقدرتش أفتح الكاميرا", "اسمح للمتصفح بالكاميرا، أو استخدم زرار تصوير السيلفي التاني."); }
+};
+$("cam-cancel").onclick = () => { stopCam(); show("p-intro"); };
+$("cam-shot").onclick = async () => {
+  const v = $("cam"), c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight;
+  c.getContext("2d").drawImage(v, 0, 0); stopCam();
+  await run(c, FACES.toCanvas(c, 220).toDataURL("image/jpeg", 0.7));
+};
 $("btn-again").onclick = () => show("p-intro");
 $("btn-wider").onclick = () => showResults(true).catch((e) => fail("حصلت مشكلة", e.message || String(e)));
 </script>
