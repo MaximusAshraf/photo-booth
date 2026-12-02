@@ -38,6 +38,11 @@ The app adds:
   - The link has 20 random characters (it cannot be guessed) and nothing lists the photos. Wrong links are rate-limited per device.
   - Only the booth page on that computer can add or delete photos. Links expire after 6 hours (`SHARE_MINUTES=60` to change it). Deleting a photo also deletes its shared file.
   - An open Wi-Fi is not encrypted; use a Wi-Fi password (shared as a QR) if that matters.
+- **Find your photo by selfie 🔎:** with the app/server running, every photo is also fingerprinted (the same face models as the Together 11 gallery: Human + ArcFace MobileFaceNet, 512 numbers per face, loaded from the laptop, no internet). In ⚙️ → 💾 there is a **QR for `find.html`**. A visitor scans it on the booth's Wi-Fi, takes a selfie (or picks a photo), and gets the photos that show their face, with an arrow on their face and a save button.
+  - The selfie is turned into numbers **on the phone**; only those numbers go to the laptop (never the picture) and they are not stored. Searches are rate-limited per device.
+  - The phone downloads the face model (about 28 MB) from the laptop the first time. Needs a phone with WebAssembly SIMD (any recent Android/iPhone).
+  - Photos taken before this feature are fingerprinted when the booth opens (⚙️ → 💾 → *فهرس الصور من الأول* does it again).
+  - The face models are InsightFace/ArcFace weights (non-commercial research licence) and Human (MIT).
 - **Phone camera, faster pairing:** a single QR (instead of two). The phone shows a one-time certificate warning because the app makes its own certificate: *Advanced → continue*. (On Windows this needs `openssl`, e.g. from Git for Windows; without it use the two-QR method above.)
 - **No internet needed** once the app is on the laptop: hand tracking and the QR libraries are bundled.
 

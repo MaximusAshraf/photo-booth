@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b4a8a">
+<meta name="robots" content="noindex">
+<title>لاقي صورك — Photo Booth</title>
+<style>
+  :root { --accent:#0b4a8a; --accent2:#2a74c8; --ink:#0f2745; --muted:#52688a; --soft:#e6eef8; }
+  * { box-sizing:border-box; margin:0; -webkit-tap-highlight-color:transparent; }
+  [hidden] { display:none !important; }
+  html,body { min-height:100%; color:var(--ink); background:linear-gradient(180deg,#e3edf9 0%,#f2f6fb 100%) fixed; font-family:-apple-system,"SF Arabic",system-ui,"Segoe UI",Arial,sans-serif; }
+  .wrap { width:min(100%,560px); margin:0 auto; padding:26px 14px 30px; }
+  .panel { background:#fff; border-radius:28px; padding:24px 18px 20px; box-shadow:0 14px 40px rgba(11,74,138,.13); text-align:center; display:grid; gap:12px; }
+  .logos { display:flex; justify-content:center; gap:14px; align-items:center; }
+  .logos img { height:54px; width:auto; }
+  h1 { font-size:23px; font-weight:900; line-height:1.35; }
+  h1 small { display:block; font-size:13.5px; font-weight:500; color:var(--muted); margin-top:3px; }
+  p { color:var(--muted); line-height:1.6; font-size:15px; }
+  .steps { list-style:none; display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:0; }
+  .steps li { display:flex; flex-direction:column; align-items:center; gap:6px; background:var(--soft); border-radius:14px; padding:10px 6px; }
+  .steps b { width:26px; height:26px; border-radius:50%; display:grid; place-items:center; color:#fff; font-weight:800; font-size:14px; background:var(--accent); }
+  .steps span { font-weight:800; font-size:13.5px; line-height:1.35; }
+  .help { font-size:12.5px; color:var(--muted); background:var(--soft); border-radius:12px; padding:8px 12px; line-height:1.5; }
+  button, .btn { font:inherit; border:0; border-radius:999px; padding:13px 24px; font-size:17px; font-weight:800; cursor:pointer; background:var(--soft); color:var(--ink); text-decoration:none; display:inline-block; }
+  button:active, .btn:active { transform:scale(.97); }
+  .primary { background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; box-shadow:0 10px 24px rgba(11,74,138,.3); }
+  .stack { display:grid; gap:10px; }
+  .link { background:none; box-shadow:none; color:var(--muted); text-decoration:underline; font-weight:500; font-size:14px; padding:6px; }
+  .spin { width:44px; height:44px; margin:8px auto; border-radius:50%; border:5px solid var(--soft); border-top-color:var(--accent); animation:sp .9s linear infinite; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+  .dl { display:grid; gap:6px; background:var(--soft); border-radius:14px; padding:10px 12px; text-align:right; }
+  .dl b { font-size:14px; } .dl small { color:var(--muted); font-size:12.5px; }
+  .dlbar { height:10px; border-radius:99px; background:#cddcee; overflow:hidden; }
+  .dlbar i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--accent),var(--accent2)); transition:width .25s; }
+  .selfie { width:110px; height:110px; border-radius:50%; object-fit:cover; margin:0 auto; border:4px solid #fff; box-shadow:0 6px 18px rgba(11,74,138,.2); }
+
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:10px; margin-top:6px; }
+  .res { position:relative; aspect-ratio:3/4; border-radius:16px; overflow:hidden; background:var(--soft); cursor:pointer; border:0; padding:0; }
+  .res img { width:100%; height:100%; object-fit:cover; display:block; }
+  .res .pct { position:absolute; bottom:6px; right:6px; background:rgba(11,74,138,.88); color:#fff; font-size:12.5px; font-weight:800; padding:2px 9px; border-radius:99px; direction:ltr; }
+  .res.hi .pct { background:#16a34a; }
+
+  #lb { position:fixed; inset:0; z-index:50; background:rgba(8,18,40,.94); display:none; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:14px; }
+  #lb.on { display:flex; }
+  .fw { position:relative; max-width:100%; max-height:72vh; line-height:0; }
+  .fw img { max-width:100%; max-height:72vh; border-radius:12px; display:block; }
+  .arw { position:absolute; width:clamp(46px,12%,96px); pointer-events:none; line-height:0; }
+  .arw i { display:block; opacity:0; }
+  .arw.go i { animation:arw 2.8s ease-in-out forwards; }
+  .arw svg { display:block; width:100%; height:auto; filter:drop-shadow(0 3px 6px rgba(0,0,0,.55)); }
+  @keyframes arw { 0% { opacity:0; transform:translateY(calc(var(--d) * -26px)); } 8% { opacity:1; transform:none; } 24% { transform:translateY(calc(var(--d) * 24px)); } 40% { transform:none; } 56% { transform:translateY(calc(var(--d) * 24px)); } 72% { transform:none; opacity:1; } 100% { opacity:0; transform:none; } }
+  #lb .bar { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
+  #lb .bar .btn, #lb .bar button { padding:11px 20px; font-size:15px; }
+  #lb-note { color:#cdd5ea; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="panel" id="p-intro">
+    <div class="logos"><img src="logo-jomaa.png" alt=""><img src="logo-shabab.webp" alt=""></div>
+    <h1>لاقي صورك 📷<small>اللي اتصوّر في الـ Photo Booth</small></h1>
+    <p>صوّر سيلفي واضح، ونطلعلك الصور اللي ظاهر فيها وشك.</p>
+    <ul class="steps">
+      <li><b>1</b><span>صوّر سيلفي<br>وشك قدام الكاميرا</span></li>
+      <li><b>2</b><span>بنقارن وشك<br>بصور الـ booth</span></li>
+      <li><b>3</b><span>اختار صورتك<br>ونزّلها</span></li>
+    </ul>
+    <div class="stack">
+      <label class="btn primary" for="f-cam">📸 صوّر سيلفي</label>
+      <label class="link" for="f-pick" style="cursor:pointer">أو اختار صورة من الموبايل</label>
+    </div>
+    <div class="dl" id="dl"><b id="dl-t">📥 بنجهّز البحث…</b><div class="dlbar"><i id="dl-bar"></i></div><small id="dl-s"></small></div>
+    <div class="help">🔒 مقارنة وشك بتحصل على موبايلك، والسيلفي بتاعك <b>مبيترفعش</b> في أي مكان: بنبعت بس بصمة أرقام للاب اللي عليه الصور.</div>
+    <input id="f-cam" type="file" accept="image/*" capture="user" hidden>
+    <input id="f-pick" type="file" accept="image/*" hidden>
+  </div>
+
+  <div class="panel" id="p-work" hidden>
+    <img id="w-selfie" class="selfie" alt="">
+    <div class="spin"></div>
+    <h1 id="w-title" style="font-size:18px">بنجهّز…</h1>
+    <p id="w-sub"></p>
+    <div class="dlbar" id="w-barwrap" hidden style="width:100%"><i id="w-bar"></i></div>
+  </div>
+
+  <div class="panel" id="p-res" hidden>
+    <img id="r-selfie" class="selfie" alt="">
+    <h1 id="r-title">—</h1>
+    <p id="r-sub"></p>
+    <div id="r-grid" class="grid"></div>
+    <div class="stack" style="margin-top:6px">
+      <button id="btn-wider" hidden>🔍 وسّع البحث (نتايج أقل تطابقًا)</button>
+      <button id="btn-again" class="primary">جرّب سيلفي تاني</button>
+    </div>
+  </div>
+</div>
+
+<div id="lb">
+  <div class="fw" id="lb-fw"><img id="lb-img" alt="">
+    <div id="lb-arw" class="arw"><i><svg viewBox="0 0 60 80" aria-hidden="true"><path d="M22 3h16v38h15L30 77 7 41h15z" fill="#ffd54a" stroke="#14213d" stroke-width="5" stroke-linejoin="round"/></svg></i></div></div>
+  <div id="lb-note"></div>
+  <div class="bar">
+    <a id="lb-dl" class="btn primary" download="photo-booth.jpg">⬇️ تنزيل الصورة</a>
+    <button id="lb-toggle">📍 وريني مكاني</button>
+    <button id="lb-close">إغلاق</button>
+  </div>
+</div>
+
+<script type="module">
+import * as FACES from "./faces-client.js";
+
+const $ = (id) => document.getElementById(id);
+const show = (id) => { for (const p of document.querySelectorAll(".panel")) p.hidden = p.id !== id; scrollTo(0, 0); };
+let lastQuery = null, shownMin = 50;
+
+// the face model comes from the laptop (about 28 MB the first time, then the phone keeps it)
+FACES.onModelProgress((p) => {
+  const txt = `${p.doneMB.toFixed(1)} من ${p.totalMB.toFixed(0)} MB · بيتحمّل مرة واحدة من اللاب`;
+  $("dl").hidden = p.ready;
+  $("dl-bar").style.width = p.pct + "%";
+  $("dl-t").textContent = `📥 ${p.text || "بنجهّز البحث"} — ${p.pct}%`;
+  $("dl-s").textContent = txt;
+  if (!$("p-work").hidden && !p.ready) { $("w-title").textContent = "بنحمّل نموذج التعرف"; $("w-sub").textContent = `${p.pct}% — ${txt}`; $("w-barwrap").hidden = false; $("w-bar").style.width = p.pct + "%"; }
+  if (p.ready) $("w-barwrap").hidden = true;
+});
+FACES.loadModels().catch(() => { $("dl-t").textContent = "⚠️ تعذّر تحميل النموذج من اللاب، تأكد إنك على Wi-Fi الـ booth وحدّث الصفحة"; });
+
+function fail(t, s) {
+  show("p-res");
+  $("r-title").textContent = t; $("r-sub").textContent = s; $("r-grid").textContent = ""; $("btn-wider").hidden = true;
+}
+
+async function search(min) {
+  const r = await fetch("/api/find", { method: "POST", body: JSON.stringify({ d: FACES.packDesc(lastQuery.d), min }) });
+  if (r.status === 429) throw new Error("بحثت مرات كتير، استنى دقيقة وجرّب تاني.");
+  if (!r.ok) throw new Error("السيرفر مردّش (" + r.status + ")");
+  return r.json();
+}
+
+async function run(img, thumbUrl) {
+  show("p-work");
+  $("w-selfie").src = thumbUrl; $("r-selfie").src = thumbUrl;
+  try {
+    if (!FACES.modelsReady()) { $("w-title").textContent = "بنحمّل نموذج التعرف…"; $("w-sub").textContent = "أول مرة بياخد شوية (حوالي 28MB)"; }
+    await FACES.loadModels();
+    $("w-title").textContent = "بندوّر على وشك…"; $("w-sub").textContent = ""; $("w-barwrap").hidden = true;
+    const me = await FACES.selfieEmbedding(img);
+    if (!me) return fail("ملقيناش وش واضح في الصورة", "صوّر سيلفي والوش قدام الكاميرا وفي إضاءة كويسة، من غير نضارة شمس أو قناع.");
+    $("w-title").textContent = "بنقارن بصور الـ booth…";
+    lastQuery = { d: me.d, multi: me.count > 1 };
+    await showResults(false);
+  } catch (e) { fail("حصلت مشكلة", e.message || String(e)); }
+}
+
+async function showResults(wide) {
+  shownMin = wide ? 38 : 50;
+  const res = await search(shownMin);
+  show("p-res");
+  const grid = $("r-grid"); grid.textContent = "";
+  if (!res.photos) return fail("لسه مفيش صور", "لسه محدش اتصوّر، أو الصور اتمسحت. جرّب بعد شوية.");
+  if (!res.faces) return fail("الصور لسه بتتجهّز", "الـ booth بيفهرس الوشوش، جرّب كمان لحظات.");
+  const list = res.matches;
+  if (!list.length) {
+    $("r-title").textContent = "ملقيناش صور مطابقة";
+    $("r-sub").textContent = wide ? "جرّب سيلفي أوضح أو في إضاءة أحسن." : "ممكن صورك لسه متفهرستش، أو جرّب توسّع البحث.";
+    $("btn-wider").hidden = wide; return;
+  }
+  const n = list.length;
+  $("r-title").textContent = (n === 1 ? "لقينا صورة واحدة" : n === 2 ? "لقينا صورتين" : `لقينا ${n} ${n <= 10 ? "صور" : "صورة"}`) + " ممكن تكون ليك 🎉";
+  $("r-sub").textContent = (lastQuery.multi ? "لقينا أكتر من وش في السيلفي وأخدنا الأكبر. " : "") + "النسبة تقديرية، دوس على الصورة تشوفها كبيرة.";
+  $("btn-wider").hidden = wide;
+  for (const r of list) {
+    const b = document.createElement("button");
+    b.className = "res" + (r.pct >= 80 ? " hi" : "");
+    const im = document.createElement("img"); im.alt = ""; im.loading = "lazy"; im.src = `/photo/${r.id}/thumb`; b.appendChild(im);
+    const sp = document.createElement("span"); sp.className = "pct"; sp.textContent = r.pct + "%"; b.appendChild(sp);
+    b.onclick = () => openPhoto(r);
+    grid.appendChild(b);
+  }
+}
+
+function openPhoto(r) {
+  $("lb").classList.add("on");
+  const im = $("lb-img"); im.removeAttribute("src"); $("lb-arw").classList.remove("go");
+  $("lb-note").textContent = "بنحمّل الصورة…";
+  im.onload = () => {
+    const [x, y, w, h] = r.b, cx = x + w / 2, above = y >= 170, arw = $("lb-arw");
+    arw.style.left = Math.min(94, Math.max(6, cx / 10)) + "%";
+    arw.style.top = above ? `calc(${y / 10}% - 24px)` : `calc(${(y + h) / 10}% + 24px)`;
+    arw.style.transform = above ? "translate(-50%,-100%)" : "translate(-50%,0)";
+    arw.querySelector("i").style.setProperty("--d", above ? "1" : "-1");
+    arw.querySelector("svg").style.transform = above ? "" : "rotate(180deg)";
+    showArrow();
+    $("lb-note").textContent = `السهم بيشاور على وشك — تطابق ${r.pct}%`;
+  };
+  im.onerror = () => { $("lb-note").textContent = "الصورة مش متاحة دلوقتي."; };
+  im.src = `/photo/${r.id}`;
+  $("lb-dl").href = `/photo/${r.id}`; $("lb-dl").download = "photo-booth-" + r.id.slice(0, 6) + ".jpg";
+}
+$("lb-close").onclick = () => $("lb").classList.remove("on");
+$("lb").onclick = (e) => { if (e.target === $("lb")) $("lb").classList.remove("on"); };
+function showArrow() { const a = $("lb-arw"); a.classList.remove("go"); void a.offsetWidth; a.classList.add("go"); }
+$("lb-toggle").onclick = showArrow;
+
+async function handleFile(file) {
+  if (!file) return;
+  try {
+    const bmp = await FACES.loadBitmap(file);
+    await run(bmp, FACES.toCanvas(bmp, 220).toDataURL("image/jpeg", 0.7));
+  } catch (e) { fail("مقدرتش أقرا الصورة", e.message || String(e)); }
+}
+$("f-cam").onchange = (e) => { handleFile(e.target.files[0]); e.target.value = ""; };
+$("f-pick").onchange = (e) => { handleFile(e.target.files[0]); e.target.value = ""; };
+$("btn-again").onclick = () => show("p-intro");
+$("btn-wider").onclick = () => showResults(true).catch((e) => fail("حصلت مشكلة", e.message || String(e)));
+</script>
+</body>
+</html>
