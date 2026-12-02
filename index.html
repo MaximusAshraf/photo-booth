@@ -63,6 +63,9 @@
   .ptabs button.on { background:var(--acc); color:#fff; font-weight:700; }
   .modal[data-mode="p2p"] .m-lan, .modal[data-mode="lan"] .m-p2p { display:none; }
   #pqCam { width:100%; max-height:150px; object-fit:cover; border-radius:12px; background:#0b1b2e; transform:scaleX(-1); margin:0 0 10px; }
+  #fqCode svg { width:300px; height:300px; max-width:100%; }
+  #fqUrl { font-size:12px; color:var(--mut); word-break:break-all; margin:6px 0 10px; user-select:all; }
+  .fqHow { font-size:14px; line-height:1.8; color:var(--mut); margin:8px 0; }
   #pqCode svg { width:300px; height:300px; max-width:100%; }
   .steps { text-align:right; font-size:13.5px; line-height:1.8; color:var(--mut); margin:12px 0; padding-inline-start:20px; }
   #pqUrl { font-size:11px; color:var(--mut); word-break:break-all; margin-bottom:10px; user-select:all; }
@@ -129,6 +132,7 @@
   <h1 id="title">📸 Photo Booth</h1>
   <button id="startBtn" class="primary">شغّل الكاميرا</button>
   <button id="settingsBtn">⚙️ الأوامر والإعدادات</button>
+  <button id="findBtn" class="primary">🔎 لاقي صورك (QR)</button>
   <span id="loadMsg" style="color:var(--mut);font-size:14px"></span>
   <span class="spacer"></span>
   <img id="hLogoT" src="logo-it.png" alt="IT Team" title="IT Team — لجنة جمعة / أسقفية الشباب"><!-- fixed credit logo: made by the IT team, not configurable -->
@@ -270,6 +274,27 @@
     <div id="board"></div>
   </section>
 </main>
+
+<div id="fq" class="modal">
+  <div class="box">
+    <h3>🔎 لاقي صورك</h3>
+    <div id="fqOn">
+      <div id="fqCode"></div>
+      <p class="fqHow">الناس تمسح الـ QR ده من موبايلها (وهي على <b>Wi-Fi الـ booth</b>)، تصوّر سيلفي، وتلاقي صورها اللي اتصوّرت هنا.</p>
+      <div id="fqUrl" dir="ltr"></div>
+      <div class="row" style="justify-content:center;margin:0 0 10px">
+        <button id="fqCopy" class="primary">📋 نسخ اللينك</button>
+        <button id="fqShare">📤 مشاركة</button>
+        <button id="fqOpen">🖥️ افتح الصفحة هنا</button>
+      </div>
+      <div class="hint" id="fqSt"></div>
+    </div>
+    <div id="fqOff" style="display:none">
+      <p class="fqHow">دي ميزة بتحتاج التطبيق / السيرفر المحلي: افتح الـ booth من <b>localhost</b> (من التطبيق اللي في صفحة Releases) وهيظهر هنا QR صفحة البحث.</p>
+    </div>
+    <button id="fqClose">إغلاق</button>
+  </div>
+</div>
 
 <div id="pq" class="modal" data-mode="p2p">
   <div class="box">
@@ -1149,6 +1174,32 @@ function refreshFindUi() {
   try { const qr = qrcode(0, "M"); qr.addData(url); qr.make(); $("findQR").innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); } catch {}
   $("findUrl").textContent = url; refreshFaceSt();
 }
+// the "🔎 لاقي صورك" button next to the settings: a big QR people scan to open the search page, plus copy / share / open
+function findUrl() { return lan?.ip ? `http://${lan.ip}:${lan.httpPort}/find.html` : ""; }
+function openFindDialog() {
+  const url = findUrl(), on = !!url;
+  $("fqOn").style.display = on ? "" : "none"; $("fqOff").style.display = on ? "none" : "";
+  if (on) {
+    try { const qr = qrcode(0, "M"); qr.addData(url); qr.make(); $("fqCode").innerHTML = qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); } catch { $("fqCode").textContent = ""; }
+    $("fqUrl").textContent = url; $("fqSt").textContent = "";
+    $("fqShare").style.display = navigator.share ? "" : "none";
+  }
+  $("settings").classList.remove("open"); $("fq").classList.add("open");
+}
+const closeFindDialog = () => $("fq").classList.remove("open");
+$("findBtn").onclick = openFindDialog;
+$("fqClose").onclick = closeFindDialog;
+$("fq").onclick = e => { if (e.target === $("fq")) closeFindDialog(); };
+$("fqCopy").onclick = async () => {
+  const url = findUrl();
+  try { await navigator.clipboard.writeText(url); $("fqSt").textContent = "✓ اللينك اتنسخ"; }
+  catch {                                                  // no clipboard permission: select it so the person can copy it by hand
+    const r = document.createRange(); r.selectNodeContents($("fqUrl")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    try { document.execCommand("copy"); $("fqSt").textContent = "✓ اللينك اتنسخ"; } catch { $("fqSt").textContent = "اللينك متعلّم، انسخه بإيدك"; }
+  }
+};
+$("fqShare").onclick = () => navigator.share?.({ title: "لاقي صورك", text: "دوّر على صورك اللي اتصوّرت في الـ Photo Booth", url: findUrl() }).catch(() => {});
+$("fqOpen").onclick = () => window.open(findUrl().replace(/^http:\/\/[^/]+/, location.origin), "_blank");   // open it on this laptop (uses localhost, so the live camera works)
 $("reindex").onclick = () => { photos.forEach(p => { p.indexed = false; p.faceCount = 0; }); indexAll(); };
 const dropShare = p => { if (lan?.ip && p?.token) fetch(`/photo/${p.token}`, { method: "DELETE" }).catch(() => {}); };
 async function showShare() {
@@ -1294,10 +1345,10 @@ $("manualShot").onclick = () => running && !counting && startCountdown();
 $("manualDel").onclick = deleteLast;
 $("startBtn").onclick = start;
 document.addEventListener("keydown", e => {   // Enter = take a photo (with the 3-2-1 countdown)
-  if (e.key === "Escape") { closeLB(); closePhoneDialog(); $("settings").classList.remove("open"); return; }
+  if (e.key === "Escape") { closeLB(); closePhoneDialog(); closeFindDialog(); $("settings").classList.remove("open"); return; }
   if (e.key !== "Enter" || e.repeat) return;
   e.preventDefault();                          // don't also "click" a focused button
-  if (running && !counting && !$("lb").classList.contains("open") && !$("pq").classList.contains("open")) startCountdown();
+  if (running && !counting && !$("lb").classList.contains("open") && !$("pq").classList.contains("open") && !$("fq").classList.contains("open")) startCountdown();
 });
 
 $("useFrame").checked = prefs.useFrame;
