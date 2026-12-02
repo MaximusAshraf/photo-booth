@@ -44,6 +44,7 @@ The app adds:
   - Photos taken before this feature are fingerprinted when the booth opens (⚙️ → 💾 → *فهرس الصور من الأول* does it again).
   - The face models are InsightFace/ArcFace weights (non-commercial research licence) and Human (MIT).
 - **Phone camera, faster pairing:** a single QR (instead of two). The phone shows a one-time certificate warning because the app makes its own certificate: *Advanced → continue*. (On Windows this needs `openssl`, e.g. from Git for Windows; without it use the two-QR method above.)
+- **Phone's own camera app (best quality):** on the phone page there is **📷 صوّر بكاميرا الموبايل الأصلية**. It opens the normal camera app (portrait mode, HDR…), and the photo is sent over the Wi-Fi to the booth, which puts it in the frame and on the board. Works without the certificate warning. You can keep the laptop webcam running as a live preview (untick *تفعيل الإيماءات* for preview only) while the phone takes the real shots. Don't use the same phone as the live camera at the same time: Android pauses it while its camera app is open.
 - **No internet needed** once the app is on the laptop: hand tracking and the QR libraries are bundled.
 
 Guest/venue Wi-Fi that blocks devices from seeing each other will not work; use a normal router or a phone hotspot.

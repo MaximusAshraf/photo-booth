@@ -151,6 +151,8 @@
       <h3>الكاميرا</h3>
       <label>الكاميرا: <select id="camSel"><option value="">الكاميرا الافتراضية</option></select></label>
       <label style="margin-top:8px"><input type="checkbox" id="mirror" checked> عكس الصورة (مراية)</label>
+      <label style="margin-top:10px">جودة الصورة المحفوظة:
+        <select id="outScale"><option value="auto">تلقائي — أعلى جودة تدعمها الكاميرا</option><option value="2">دايمًا عالية — 2760×3960</option><option value="1">دايمًا عادية — 1380×1980</option></select></label>
       <div style="margin-top:10px">
         <label style="justify-content:space-between">↔️ ظهور أكتر من الكاميرا <b id="fitVal">0%</b></label>
         <input type="range" id="fit" min="0" max="100" value="0" style="width:100%">
@@ -420,7 +422,7 @@ function rrect(x, X, Y, w, h, r) {
   x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath();
 }
 // ---- preferences (remembered in this browser): site colour from a logo, hide logos ----
-let prefs = { colorFrom: "config", hideLeft: false, hideRight: false, useFrame: true, camId: "", mirrorBy: {}, phoneZoom: null, fitBy: {} };
+let prefs = { colorFrom: "config", hideLeft: false, hideRight: false, useFrame: true, camId: "", mirrorBy: {}, phoneZoom: null, fitBy: {}, outScale: "auto" };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem("booth.prefs") || "{}")); } catch {}
 const savePrefs = () => { try { localStorage.setItem("booth.prefs", JSON.stringify(prefs)); } catch {} };
 
@@ -455,13 +457,23 @@ function applyVisibility() {
 // ---- ready-made frame (PNG overlay with a transparent/white window in the middle) ----
 let frameInfo = null, frameState = "loading";        // frameState: loading | ok | none
 const imgFrom = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+// the frame drawn straight from its own file at s x the card size (sharper than stretching the 1200x1800 copy), with the same see-through window
+const frameHiCache = new Map();
+function frameHi(s) {
+  const fi = frameInfo; if (!fi?.src) return fi.canvas;
+  const hit = frameHiCache.get(fi); if (hit && hit.s === s) return hit.c;
+  const c = document.createElement("canvas"); c.width = Math.round(W * s); c.height = Math.round(H * s);
+  const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(fi.src, 0, 0, c.width, c.height);
+  x.globalCompositeOperation = "destination-in"; x.drawImage(fi.canvas, 0, 0, c.width, c.height);          // keep only where the normal copy is opaque (the window stays empty)
+  frameHiCache.set(fi, { s, c }); return c;
+}
 function prepareFrame(img) {                          // stretch to the 2:3 card, knock out the middle window, find its bounds
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img, 0, 0, W, H);
   const id = x.getImageData(0, 0, W, H), d = id.data, N = W * H;
   const isHole = i => d[i * 4 + 3] < 20 || (d[i * 4] >= 235 && d[i * 4 + 1] >= 235 && d[i * 4 + 2] >= 235);
   const start = (H >> 1) * W + (W >> 1);
-  if (!isHole(start)) return { canvas: c, win: null };
+  if (!isHole(start)) return { canvas: c, win: null, src: img };
   const seen = new Uint8Array(N), stack = new Int32Array(N); let sp = 0;
   stack[sp++] = start; seen[start] = 1;
   let x0 = W, y0 = H, x1 = 0, y1 = 0, count = 0;
@@ -474,9 +486,9 @@ function prepareFrame(img) {                          // stretch to the 2:3 card
     if (py > 0 && !seen[i - W] && isHole(i - W)) { seen[i - W] = 1; stack[sp++] = i - W; }
     if (py < H - 1 && !seen[i + W] && isHole(i + W)) { seen[i + W] = 1; stack[sp++] = i + W; }
   }
-  if (count > 0.85 * N || count < 0.05 * N) return { canvas: c, win: null };     // not a real window
+  if (count > 0.85 * N || count < 0.05 * N) return { canvas: c, win: null, src: img };     // not a real window
   x.putImageData(id, 0, 0);
-  return { canvas: c, win: { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 } };
+  return { canvas: c, win: { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }, src: img };
 }
 function applyLayout() {
   if (prefs.useFrame && frameInfo?.win) {
@@ -574,8 +586,10 @@ function drawContain(x, img, bx, by, bw, bh) {
 function fitFor() {                            // default: the picture fills the frame's window (no bars). The slider in settings can show more of it.
   return prefs.fitBy?.[prefs.camId] ?? 0;
 }
+let still = null;                              // a photo from the phone's own camera app: used instead of the live video for one capture
+const srcEl = () => still || video, srcW = () => still ? still.width : video.videoWidth, srcH = () => still ? still.height : video.videoHeight;
 function placement() {
-  const vw = video.videoWidth, vh = video.videoHeight, f = fitFor();
+  const vw = srcW(), vh = srcH(), f = still ? 0 : fitFor();
   const cover = Math.max(AW / vw, AH / vh), contain = Math.min(AW / vw, AH / vh), sc = cover + (contain - cover) * f;
   const dw = Math.min(vw * sc, AW), dh = Math.min(vh * sc, AH), sw = dw / sc, sh = dh / sc;
   return { s: sc, dw, dh, dx: (AW - dw) / 2, dy: (AH - dh) / 2, sx: (vw - sw) / 2, sy: (vh - sh) / 2, sw, sh, visible: (sw * sh) / (vw * vh) };
@@ -625,18 +639,18 @@ function renderCard(ctx, s, useMask = false) {
   const framed = prefs.useFrame && frameState !== "none";
   if (!framed || frameState === "loading") { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); }
   if (framed && frameState === "loading") { ctx.restore(); return; }
-  if (video.videoWidth) {
+  if (srcW()) {
     const P = placement(), pw = Math.round(AW * s), ph = Math.round(AH * s), k = pw / AW;
     if (pc.width !== pw || pc.height !== ph) { pc.width = pw; pc.height = ph; }
     pctx.globalCompositeOperation = "source-over"; pctx.clearRect(0, 0, pw, ph);
     if (P.dw < AW - 0.5 || P.dh < AH - 0.5) {                                     // picture does not fill the window: blurred copy behind it
-      const bt = bgTiny.getContext("2d"), cv = Math.max(24 / video.videoWidth, 32 / video.videoHeight);
-      bt.drawImage(video, (24 - video.videoWidth * cv) / 2, (32 - video.videoHeight * cv) / 2, video.videoWidth * cv, video.videoHeight * cv);
+      const bt = bgTiny.getContext("2d"), cv = Math.max(24 / srcW(), 32 / srcH());
+      bt.drawImage(srcEl(), (24 - srcW() * cv) / 2, (32 - srcH() * cv) / 2, srcW() * cv, srcH() * cv);
       pctx.imageSmoothingQuality = "high"; pctx.drawImage(bgTiny, 0, 0, pw, ph);
       pctx.fillStyle = "rgba(0,0,0,.22)"; pctx.fillRect(0, 0, pw, ph);
     }
-    pctx.save(); if (isMirror()) { pctx.translate(pw, 0); pctx.scale(-1, 1); }   // mirror like a mirror (per camera, see settings)
-    pctx.drawImage(video, P.sx, P.sy, P.sw, P.sh, P.dx * k, P.dy * k, P.dw * k, P.dh * k); pctx.restore();
+    pctx.save(); if (!still && isMirror()) { pctx.translate(pw, 0); pctx.scale(-1, 1); }   // mirror like a mirror (per camera, see settings)
+    pctx.drawImage(srcEl(), P.sx, P.sy, P.sw, P.sh, P.dx * k, P.dy * k, P.dw * k, P.dh * k); pctx.restore();
     if (useMask && hasMask) {
       pctx.globalCompositeOperation = "destination-in";
       pctx.drawImage(mc, 0, 0, pw, ph);
@@ -648,7 +662,7 @@ function renderCard(ctx, s, useMask = false) {
     ctx.fillStyle = mix(BRAND, "#ffffff", 0.88);
     if (framed) ctx.fillRect(AX, AY, AW, AH); else { rrect(ctx, INSET, INSET, W - 2 * INSET, H - 2 * INSET, 22); ctx.fill(); }
   }
-  if (framed) { ctx.drawImage(frameInfo.canvas, 0, 0, W, H); ctx.restore(); return; }   // the frame already has the logos
+  if (framed) { ctx.drawImage(s > 1 ? frameHi(s) : frameInfo.canvas, 0, 0, W, H); ctx.restore(); return; }   // the frame already has the logos
   // ---- no frame: logos + date ribbon + border ----
   if (!prefs.hideLeft) drawSticker(ctx, logoA, INSET + 30, INSET + 30, 230);            // top-left
   if (!prefs.hideRight) drawSticker(ctx, logoB, W - INSET - 30 - 230, INSET + 30, 230);  // top-right
@@ -696,6 +710,7 @@ const fitOf = () => Math.round(100 * fitFor());
 function syncFitUi() { $("fit").value = fitOf(); $("fitVal").textContent = fitOf() + "%"; }
 $("fit").oninput = () => { (prefs.fitBy ||= {})[prefs.camId] = +$("fit").value / 100; $("fitVal").textContent = $("fit").value + "%"; };
 $("fit").onchange = savePrefs;
+$("outScale").value = String(prefs.outScale === 1 || prefs.outScale === 2 ? prefs.outScale : "auto"); $("outScale").onchange = () => { prefs.outScale = $("outScale").value === "auto" ? "auto" : +$("outScale").value; savePrefs(); };
 setInterval(() => {                                                    // tell the operator how much of the camera picture ends up in the frame
   if (!video.videoWidth) return;
   const P = placement(), pct = Math.round(P.visible * 100);
@@ -703,10 +718,12 @@ setInterval(() => {                                                    // tell t
   if (document.activeElement !== $("fit")) syncFitUi();
 }, 1000);
 const phone = { stream: null, facing: "user", room: "", es: null, pc: null, sid: "", chain: Promise.resolve() };   // phone camera arriving over the Wi-Fi
-const isMirror = () => prefs.mirrorBy?.[prefs.camId] ?? true;      // webcams look right mirrored; a phone's back camera usually doesn't
+var phoneFacingNow = "user";                                       // which side of the phone is the live camera right now (selfie / back): each side keeps its own mirror setting
+const mKey = () => prefs.camId === "phone" ? "phone:" + phoneFacingNow : prefs.camId;
+const isMirror = () => prefs.mirrorBy?.[mKey()] ?? (prefs.camId === "phone" ? phoneFacingNow !== "environment" : true);      // webcams look right mirrored; a phone's back camera usually doesn't
 async function openCamera(id) {
   if (id === "phone" && !phone.stream) id = "";                     // phone not connected right now: normal camera
-  const base = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+  const base = { width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 30 } };   // "ideal" = the best this camera can do (the browser picks the closest it supports)
   let stream;
   if (id === "phone") stream = phone.stream;
   else {
@@ -718,7 +735,8 @@ async function openCamera(id) {
   const t = stream.getVideoTracks()[0], st = t.getSettings();
   prefs.camId = id === "phone" ? "phone" : (st.deviceId || id || "");
   prefs.mirrorBy ||= {};
-  if (!(prefs.camId in prefs.mirrorBy)) prefs.mirrorBy[prefs.camId] = (id === "phone" ? phone.facing : st.facingMode) !== "environment";
+  if (id === "phone") phoneFacingNow = phone.facing;
+  if (!(mKey() in prefs.mirrorBy)) prefs.mirrorBy[mKey()] = (id === "phone" ? phone.facing : st.facingMode) !== "environment";
   savePrefs(); $("mirror").checked = isMirror(); syncFitUi();
   t.onended = () => setStatus("📷 الكاميرا اتفصلت — اختار كاميرا تانية من الإعدادات");
 }
@@ -739,7 +757,7 @@ $("camSel").onchange = async () => {
   try { await swapCamera(id); setStatus("📷 الكاميرا اتغيّرت"); }
   catch (e) { console.error(e); setStatus("الكاميرا دي مش اتفتحت"); }
 };
-$("mirror").onchange = () => { (prefs.mirrorBy ||= {})[prefs.camId] = $("mirror").checked; savePrefs(); };
+$("mirror").onchange = () => { (prefs.mirrorBy ||= {})[mKey()] = $("mirror").checked; savePrefs(); };
 $("camRefresh").onclick = listCameras;
 navigator.mediaDevices?.addEventListener?.("devicechange", listCameras);   // phone plugged in / out
 $("mirror").checked = isMirror(); listCameras();
@@ -768,8 +786,17 @@ function connectPhoneSignal() {
   phone.es.onmessage = ev => { const m = JSON.parse(ev.data); phone.chain = phone.chain.then(() => onPhoneMsg(m)).catch(e => console.warn("phone msg", e)); };
 }
 async function onPhoneMsg(m) {
-  if (m.type === "hello") { phone.facing = m.facing || "user"; return; }
+  if (m.type === "hello") {                                                   // the phone switched selfie <-> back camera, or was turned sideways
+    const was = phone.facing; phone.facing = m.facing || "user"; phoneFacingNow = phone.facing;
+    if (prefs.camId === "phone") {
+      $("mirror").checked = isMirror();                                         // selfie = mirrored, back camera = not (each remembers its own choice)
+      if (was !== phone.facing) setStatus(phone.facing === "environment" ? "📱 الكاميرا الخلفية (من غير مراية)" : "📱 كاميرا السيلفي (مراية)");
+      else if (m.landscape) setStatus("📱 الموبايل لفّ أفقي — الصورة هتتقص عشان الإطار طولي");
+    }
+    return;
+  }
   if (m.type === "caps") { phone.zoom = m.zoom; updateZoomUi(); return; }
+  if (m.type === "snap") { await takeNativeShot(m.id); return; }
   if (m.type === "shoot") {                                                   // the phone's shutter button
     if (!running) phoneNotify({ type: "busy", why: "شغّل الكاميرا في الـ booth الأول" });
     else if (counting) phoneNotify({ type: "busy", why: "الـ booth بيصوّر دلوقتي" });
@@ -795,6 +822,17 @@ async function onPhoneMsg(m) {
   } else if (m.type === "ice" && m.sid === phone.sid && phone.pc) {
     try { await phone.pc.addIceCandidate(m.candidate); } catch {}
   }
+}
+// a photo taken with the phone's own camera app arrives as a JPEG: it goes into the same frame as a live shot
+async function takeNativeShot(id) {
+  try {
+    const r = await fetch(`/snap/${phone.room}/${id}`); if (!r.ok) throw new Error("HTTP " + r.status);
+    const bmp = await createImageBitmap(await r.blob(), { imageOrientation: "from-image" }), k = Math.min(1, 3600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+    still = c; const done = capture(); still = null; await done;      // capture() draws synchronously, then saves
+    setStatus("📷 صورة من كاميرا الموبايل الأصلية اتضافت");
+  } catch (e) { still = null; console.warn("native shot", e); setStatus("⚠️ مقدرتش آخد الصورة من الموبايل"); }
 }
 // ---- phone camera zoom, driven from here ----
 function updateZoomUi() {
@@ -990,12 +1028,13 @@ async function start() {
   try {
     await document.fonts.load("600 58px 'Reem Kufi'", "٣٠ نوفمبر").catch(() => {});
     fileset = await FilesetResolver.forVisionTasks(MP_WASM());
-    await makeRecognizer();
-    await openCamera(prefs.camId); await listCameras();
+    await openCamera(prefs.camId); await listCameras();   // the camera comes first: people see themselves while the hand-tracking model loads
     drawing = new DrawingUtils(lctx);
+    running = true; setStatus("⏳ الإيماءات بتتحمّل… الكاميرا شغّالة (Enter أو زرار 📸 يصوّر)");
     $("loadMsg").textContent = "";
-    running = true; setStatus("جاهز — اعمل علامة OK 👌");
     requestAnimationFrame(loop);
+    makeRecognizer().then(() => { if (!swapping) setStatus("جاهز — اعمل علامة OK 👌"); })
+      .catch(e => { console.error(e); setStatus("⚠️ الإيماءات مش شغّالة: " + e.message + " — الكاميرا والزرار شغّالين"); });
   } catch (e) {
     console.error(e);
     $("loadMsg").textContent = "خطأ: " + e.message;
@@ -1003,12 +1042,19 @@ async function start() {
   }
 }
 
+let trk = null;                                                   // hand tracking does not need 4K: it looks at a small copy of the picture
+function trackSrc() {
+  const vw = video.videoWidth, vh = video.videoHeight; if (Math.max(vw, vh) <= 1280) return video;
+  const k = 960 / Math.max(vw, vh), w = Math.round(vw * k), h = Math.round(vh * k);
+  trk ||= document.createElement("canvas"); if (trk.width !== w || trk.height !== h) { trk.width = w; trk.height = h; }
+  trk.getContext("2d").drawImage(video, 0, 0, w, h); return trk;
+}
 function loop() {
   if (!running) return;
   const now = performance.now();
-  if (swapping || !recognizer) { requestAnimationFrame(loop); return; }
+  if (swapping || !recognizer) { renderCard(lctx, LIVE_SCALE); requestAnimationFrame(loop); return; }   // no hand tracking yet: still show the camera
   let res;
-  try { res = recognizer.recognizeForVideo(video, now); }
+  try { res = recognizer.recognizeForVideo(trackSrc(), now); }
   catch (e) {                                          // e.g. the camera changed size: rebuild instead of freezing the page
     console.warn("recognizer failed, rebuilding", e);
     swapping = true; makeRecognizer().catch(console.error).finally(() => { swapping = false; });
@@ -1046,7 +1092,7 @@ function loop() {
     } else { delSince = 0; }
 
     if (!okSince && !delSince) { $("bar").style.width = 0; setStatus("جاهز — 👌 للتصوير", g); }
-  }
+  } else if (!$("gestOn").checked && !counting) setStatus("📷 معاينة حيّة — التصوير من الموبايل");
   requestAnimationFrame(loop);
 }
 
@@ -1065,22 +1111,29 @@ function startCountdown() {
 }
 
 // the saved photo: the card lying on a soft warm surface with a light drop shadow
-function framePrint(card, framed) {
-  const M = 90, c = document.createElement("canvas"); c.width = W + 2 * M; c.height = H + 2 * M;
+function framePrint(card, framed, S = 1) {
+  const M = Math.round(90 * S), c = document.createElement("canvas"); c.width = card.width + 2 * M; c.height = card.height + 2 * M;
   const x = c.getContext("2d"), [c0, c1] = backdrop();
   const g = x.createLinearGradient(0, 0, 0, c.height); g.addColorStop(0, c0); g.addColorStop(1, c1);
   x.fillStyle = g; x.fillRect(0, 0, c.width, c.height);
-  x.save(); x.shadowColor = "rgba(0,20,45,.32)"; x.shadowBlur = 55; x.shadowOffsetY = 20;
+  x.save(); x.shadowColor = "rgba(0,20,45,.32)"; x.shadowBlur = 55 * S; x.shadowOffsetY = 20 * S;
   if (framed) x.drawImage(card, M, M);                                   // the shadow follows the frame's own outline
-  else { x.fillStyle = "#fff"; rrect(x, M, M, W, H, 26); x.fill(); }
+  else { x.fillStyle = "#fff"; rrect(x, M, M, card.width, card.height, 26 * S); x.fill(); }
   x.restore();
-  if (!framed) { x.save(); rrect(x, M, M, W, H, 26); x.clip(); x.drawImage(card, M, M); x.restore(); }
+  if (!framed) { x.save(); rrect(x, M, M, card.width, card.height, 26 * S); x.clip(); x.drawImage(card, M, M); x.restore(); }
   return c;
 }
+// "auto": as sharp as the camera allows. S = how many output pixels per frame pixel the picture can really fill (1, 1.5 or 2)
+function autoScale() {
+  if (prefs.outScale === 1 || prefs.outScale === 2) return prefs.outScale;
+  const P = placement(), r = P.sw / AW;                          // source pixels across the window / window width at normal size
+  return r >= 1.6 ? 2 : r >= 1.25 ? 1.5 : 1;
+}
 async function capture() {
-  const c = document.createElement("canvas"); c.width = W; c.height = H;
-  renderCard(c.getContext("2d"), 1, false);
-  const blob = await new Promise(r => framePrint(c, prefs.useFrame && frameState === "ok").toBlob(r, "image/jpeg", 0.93));
+  const S = autoScale();                                              // saved size 1380x1980 x S
+  const c = document.createElement("canvas"); c.width = W * S; c.height = H * S;
+  renderCard(c.getContext("2d"), S, false);
+  const blob = await new Promise(r => framePrint(c, prefs.useFrame && frameState === "ok", S).toBlob(r, "image/jpeg", 0.92));
   const rec = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 6), ts: Date.now(), blob, token: rndStr(20) };
   photos.push({ id: rec.id, ts: rec.ts, url: URL.createObjectURL(blob), token: rec.token }); sel = photos.length - 1; justAdded = sel;
   dbPut(rec); saveToFolder(rec); { const p = photos[sel]; uploadShare(p).then(ok => ok && queueIndex(p)); }
@@ -1154,8 +1207,8 @@ async function indexPhoto(p) {
   if (!(await uploadShare(p))) return;
   const F = await facesLib();
   const blob = await (await fetch(p.url)).blob(), bmp = await createImageBitmap(blob);
-  const M = 90, c = document.createElement("canvas"); c.width = AW; c.height = AH;       // only the camera window (the frame's painted logos are not people)
-  c.getContext("2d").drawImage(bmp, M + AX, M + AY, AW, AH, 0, 0, AW, AH);
+  const M = 90, S = bmp.width / (W + 2 * M), c = document.createElement("canvas"); c.width = AW; c.height = AH;       // only the camera window (the frame's painted logos are not people); S = 1 or 2 depending on the saved size
+  c.getContext("2d").drawImage(bmp, (M + AX) * S, (M + AY) * S, AW * S, AH * S, 0, 0, AW, AH);
   const list = await F.facesIn(c), W2 = W + 2 * M, H2 = H + 2 * M;
   const faces = list.map(f => ({ b: [(f.b[0] + M + AX) / W2 * 1000, (f.b[1] + M + AY) / H2 * 1000, f.b[2] / W2 * 1000, f.b[3] / H2 * 1000].map(Math.round), d: F.packDesc(f.d) }));
   const r = await fetch(`/photo/${p.token}/faces`, { method: "PUT", body: JSON.stringify({ faces }) });
