@@ -78,57 +78,123 @@ function handleSignal(req, res, room, role) {
 }
 
 // ---------- photo sharing: each photo gets a long random link (that link IS the password) ----------
-// PUT/DELETE /photo/<token>   only from this Mac (the booth page)   -> store / remove a photo
-// GET  /p/<token>             the little page a phone opens
-// GET  /photo/<token>         the JPEG; guessing links is rate-limited per device
+// PUT/DELETE /photo/<token>[/thumb|/faces]   only from this Mac (the booth page)   -> store / remove a photo, its thumbnail, its face fingerprints
+// GET  /p/<token>                            the little page a phone opens
+// GET  /photo/<token>[/thumb]                the JPEG; guessing links is rate-limited per device
+// POST /api/find                             {d: selfie fingerprint} -> the photos that show that face (the selfie itself never reaches the server)
 const SHARE_DIR = path.join(DATA, "shared");
 const SHARE_MS = (+process.env.SHARE_MINUTES || 360) * 60e3;          // links expire (default 6 hours)
 const TOKEN_RE = /^[a-z0-9]{20}$/;
-const shares = new Map();                                              // token -> { t }
-const misses = new Map();                                              // ip -> timestamps of unknown-link requests
+const DESC_LEN = 512;                                                  // numbers per face fingerprint (ArcFace MobileFaceNet)
+const shares = new Map();                                              // token -> { t, faces: [{ b: [x,y,w,h] (0..1000), d: Int8Array(512) }] }
+const misses = new Map(), finds = new Map();                           // ip -> timestamps (unknown links / face searches)
 fs.mkdirSync(SHARE_DIR, { recursive: true });
 const isLocal = a => a === "127.0.0.1" || a === "::1" || a === "::ffff:127.0.0.1";
-function dropShare(tok) { shares.delete(tok); for (const ext of [".jpg", ".json"]) fs.rm(path.join(SHARE_DIR, tok + ext), () => {}); }
+const fileOf = (tok, ext) => path.join(SHARE_DIR, tok + ext);
+function dropShare(tok) { shares.delete(tok); for (const ext of [".jpg", ".json", ".thumb.jpg", ".faces.dat"]) fs.rm(fileOf(tok, ext), () => {}); }
+function parseFaces(arr) {                                             // validate what the booth sends
+  const out = [];
+  for (const f of Array.isArray(arr) ? arr.slice(0, 12) : []) {
+    const raw = Buffer.from(String(f.d || ""), "base64");
+    if (raw.length !== DESC_LEN || !Array.isArray(f.b) || f.b.length !== 4) continue;
+    out.push({ b: f.b.map(v => Math.max(0, Math.min(1000, Math.round(+v) || 0))), d: new Int8Array(raw.buffer, raw.byteOffset, DESC_LEN) });
+  }
+  return out;
+}
 function loadShares() {
   for (const f of fs.readdirSync(SHARE_DIR)) {
     if (!f.endsWith(".json")) continue;
     const tok = f.slice(0, -5);
-    try { const m = JSON.parse(fs.readFileSync(path.join(SHARE_DIR, f), "utf8")); if (TOKEN_RE.test(tok) && Date.now() - m.t < SHARE_MS) shares.set(tok, { t: m.t }); else dropShare(tok); }
-    catch { dropShare(tok); }
+    try {
+      const m = JSON.parse(fs.readFileSync(fileOf(tok, ".json"), "utf8"));
+      if (!TOKEN_RE.test(tok) || Date.now() - m.t >= SHARE_MS) { dropShare(tok); continue; }
+      let faces = []; try { faces = parseFaces(JSON.parse(fs.readFileSync(fileOf(tok, ".faces.dat"), "utf8"))); } catch {}
+      shares.set(tok, { t: m.t, faces });
+    } catch { dropShare(tok); }
   }
 }
 loadShares();
-setInterval(() => { for (const [tok, m] of shares) if (Date.now() - m.t > SHARE_MS) dropShare(tok); misses.clear(); }, 60e3);
+setInterval(() => { for (const [tok, m] of shares) if (Date.now() - m.t > SHARE_MS) dropShare(tok); misses.clear(); finds.clear(); }, 60e3);
 
 function readBody(req, max, cb) {
   const chunks = []; let n = 0, dead = false;
   req.on("data", c => { n += c.length; if (n > max) { dead = true; req.destroy(); } else chunks.push(c); });
   req.on("end", () => { if (!dead) cb(Buffer.concat(chunks)); });
 }
-function handlePhoto(req, res, tok) {
-  const deny = (code, msg) => { res.writeHead(code, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }); res.end(msg); };
+const isJpeg = b => b.length > 4 && b[0] === 0xff && b[1] === 0xd8;
+const deny = (res, code, msg) => { res.writeHead(code, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }); res.end(msg); };
+const json = (res, obj) => { res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(obj)); };
+
+function handlePhoto(req, res, tok, sub) {
   if (req.method === "PUT" || req.method === "DELETE") {
-    if (!isLocal(req.socket.remoteAddress)) return deny(403, "booth only");      // nobody else on the Wi-Fi can add or remove photos
+    if (!isLocal(req.socket.remoteAddress)) return deny(res, 403, "booth only");   // nobody else on the Wi-Fi can add or remove anything
     if (req.method === "DELETE") { dropShare(tok); res.writeHead(204); return res.end(); }
-    return readBody(req, 12e6, buf => {
-      if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== 0xd8) return deny(400, "not a jpeg");
+    if (!sub) return readBody(req, 12e6, buf => {
+      if (!isJpeg(buf)) return deny(res, 400, "not a jpeg");
       const t = Date.now();
-      fs.writeFileSync(path.join(SHARE_DIR, tok + ".jpg"), buf);
-      fs.writeFileSync(path.join(SHARE_DIR, tok + ".json"), JSON.stringify({ t }));
-      shares.set(tok, { t }); res.writeHead(204); res.end();
+      fs.writeFileSync(fileOf(tok, ".jpg"), buf);
+      fs.writeFileSync(fileOf(tok, ".json"), JSON.stringify({ t }));
+      shares.set(tok, { t, faces: shares.get(tok)?.faces || [] }); res.writeHead(204); res.end();
     });
+    const m = shares.get(tok); if (!m) return deny(res, 404, "upload the photo first");
+    if (sub === "thumb") return readBody(req, 2e6, buf => {
+      if (!isJpeg(buf)) return deny(res, 400, "not a jpeg");
+      fs.writeFileSync(fileOf(tok, ".thumb.jpg"), buf); res.writeHead(204); res.end();
+    });
+    if (sub === "faces") return readBody(req, 200e3, buf => {
+      let arr; try { arr = JSON.parse(buf.toString()).faces; } catch { return deny(res, 400, "bad json"); }
+      m.faces = parseFaces(arr);
+      fs.writeFileSync(fileOf(tok, ".faces.dat"), JSON.stringify(m.faces.map(f => ({ b: f.b, d: Buffer.from(f.d.buffer, f.d.byteOffset, DESC_LEN).toString("base64") }))));
+      m.indexed = true; res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ faces: m.faces.length }));
+    });
+    return deny(res, 404, "not found");
   }
   if (req.method === "GET") {
     const ip = req.socket.remoteAddress, m = shares.get(tok);
     const bad = misses.get(ip) || [];
-    if (bad.filter(x => Date.now() - x < 60e3).length >= 20) return deny(429, "too many tries, wait a minute");
-    if (!m || Date.now() - m.t > SHARE_MS) { bad.push(Date.now()); misses.set(ip, bad); return deny(404, "not found"); }
-    return fs.readFile(path.join(SHARE_DIR, tok + ".jpg"), (err, data) => {
-      if (err) return deny(404, "not found");
+    if (bad.filter(x => Date.now() - x < 60e3).length >= 20) return deny(res, 429, "too many tries, wait a minute");
+    if (!m || Date.now() - m.t > SHARE_MS) { bad.push(Date.now()); misses.set(ip, bad); return deny(res, 404, "not found"); }
+    const read = ext => fs.readFile(fileOf(tok, ext), (err, data) => {
+      if (err) return deny(res, 404, "not found");
       res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "no-store" }); res.end(data);
     });
+    if (sub === "thumb") return fs.existsSync(fileOf(tok, ".thumb.jpg")) ? read(".thumb.jpg") : read(".jpg");
+    if (!sub) return read(".jpg");
+    return deny(res, 404, "not found");
   }
-  deny(405, "method not allowed");
+  deny(res, 405, "method not allowed");
+}
+
+// face search: the phone turns the selfie into a 512-number fingerprint ON THE PHONE and only sends that. Same maths as the gallery (1 - cosine).
+const distOf = (a, b) => { let dot = 0, na = 0, nb = 0; for (let i = 0; i < DESC_LEN; i++) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; } return 1 - dot / (Math.sqrt(na * nb) || 1); };
+const pctFromDist = d => Math.max(0, Math.min(99, Math.round(((1 - d) - 0.15) / 0.40 * 100)));
+function handleFind(req, res) {
+  if (req.method !== "POST") return deny(res, 405, "POST only");
+  const ip = req.socket.remoteAddress, q = (finds.get(ip) || []).filter(x => Date.now() - x < 60e3);
+  if (q.length >= 15) return deny(res, 429, "too many searches, wait a minute");
+  q.push(Date.now()); finds.set(ip, q);
+  readBody(req, 4e3, buf => {
+    let body; try { body = JSON.parse(buf.toString()); } catch { return deny(res, 400, "bad json"); }
+    const raw = Buffer.from(String(body.d || ""), "base64");
+    if (raw.length !== DESC_LEN) return deny(res, 400, "bad fingerprint");
+    const me = new Int8Array(raw.buffer, raw.byteOffset, DESC_LEN), min = Math.max(30, Math.min(90, +body.min || 50));
+    const out = []; let photos = 0, faces = 0;
+    for (const [tok, m] of shares) {
+      if (Date.now() - m.t > SHARE_MS) continue;
+      photos++; faces += m.faces.length;
+      let best = null;
+      for (const f of m.faces) { const d = distOf(me, f.d); if (!best || d < best.d) best = { d, b: f.b }; }
+      if (best && pctFromDist(best.d) >= min) out.push({ id: tok, pct: pctFromDist(best.d), b: best.b });
+    }
+    out.sort((a, b) => b.pct - a.pct);
+    json(res, { photos, faces, matches: out.slice(0, 60) });
+  });
+}
+function handleStats(req, res) {                                       // booth only: how many photos are searchable
+  if (!isLocal(req.socket.remoteAddress)) return deny(res, 403, "booth only");
+  let photos = 0, indexed = 0, faces = 0; const tokens = [];
+  for (const [tok, m] of shares) { photos++; if (m.indexed || m.faces.length) { indexed++; faces += m.faces.length; tokens.push(tok); } }
+  json(res, { photos, indexed, faces, tokens });
 }
 
 // ---------- static files ----------
@@ -139,7 +205,12 @@ function handler(req, res) {
   const url = new URL(req.url, "http://x");
   const parts = url.pathname.split("/").filter(Boolean);
   if (parts[0] === "sig" && parts.length === 3) return handleSignal(req, res, parts[1], parts[2]);
-  if (parts[0] === "photo" && parts.length === 2) { if (TOKEN_RE.test(parts[1])) return handlePhoto(req, res, parts[1]); res.writeHead(404); return res.end("not found"); }
+  if (parts[0] === "photo" && (parts.length === 2 || parts.length === 3)) {
+    if (TOKEN_RE.test(parts[1]) && (parts.length === 2 || parts[2] === "thumb" || parts[2] === "faces")) return handlePhoto(req, res, parts[1], parts[2]);
+    res.writeHead(404); return res.end("not found");
+  }
+  if (url.pathname === "/api/find") return handleFind(req, res);
+  if (url.pathname === "/api/stats") return handleStats(req, res);
   if (parts[0] === "p" && TOKEN_RE.test(parts[1] || "") && parts.length === 2) { req.url = "/p.html"; return handler(req, res); }
   if (url.pathname === "/info") {
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -152,7 +223,7 @@ function handler(req, res) {
   if (!inRoot || hidden) { res.writeHead(404); return res.end("not found"); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end("not found"); }
-    res.writeHead(200, { "Content-Type": TYPES[path.extname(file).toLowerCase()] || "application/octet-stream", "Cache-Control": "no-cache" });
+    res.writeHead(200, { "Content-Type": TYPES[path.extname(file).toLowerCase()] || "application/octet-stream", "Cache-Control": rel.startsWith("/vendor/") ? "public, max-age=604800" : "no-cache" });
     res.end(data);
   });
 }

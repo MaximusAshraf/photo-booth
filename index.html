@@ -77,6 +77,7 @@
   #share h3 { margin:0 0 8px; font-size:15px; color:var(--acc); }
   #shareQR svg { width:210px; height:210px; }
   #shareHow { font-size:12.5px; line-height:1.7; color:var(--mut); margin-top:8px; }
+  #findQR svg { width:180px; height:180px; }
   #shareOffTxt { font-size:13px; line-height:1.8; color:var(--mut); }
   #shareOffTxt code { background:var(--btn); padding:1px 5px; border-radius:6px; font-size:12px; }
   #shareOffLink { display:inline-block; margin-top:10px; font-size:14px; font-weight:700; color:var(--acc); }
@@ -146,6 +147,17 @@
       <h3>الكاميرا</h3>
       <label>الكاميرا: <select id="camSel"><option value="">الكاميرا الافتراضية</option></select></label>
       <label style="margin-top:8px"><input type="checkbox" id="mirror" checked> عكس الصورة (مراية)</label>
+      <div style="margin-top:10px">
+        <label style="justify-content:space-between">↔️ ظهور أكتر من الكاميرا <b id="fitVal">0%</b></label>
+        <input type="range" id="fit" min="0" max="100" value="0" style="width:100%">
+        <div class="hint" id="cropInfo"></div>
+      </div>
+      <div id="zoomBox" style="display:none;margin-top:10px">
+        <label style="justify-content:space-between">🔍 زوم الموبايل <b id="phoneZoomVal">1.0×</b></label>
+        <input type="range" id="phoneZoom" style="width:100%">
+        <div class="row" style="margin:6px 0 0"><button id="zoomMin">أوسع</button><button id="zoomOne">1×</button></div>
+      </div>
+      <div class="hint" id="zoomNo" style="display:none">الموبايل ده مبيدّيش تحكم في الزوم من هنا (غالبًا iPhone). بعّد الموبايل شوية أو شغّل العدسة الواسعة من كاميرا الموبايل نفسه.</div>
       <div class="hint">وصّل الموبايل بالكابل وهيظهر في القايمة. الكاميرا الخلفية في الموبايل غالبًا بتحتاج عكس الصورة مقفول.</div>
       <div class="row" style="margin:8px 0 0"><button id="camRefresh">🔄 حدّث القايمة</button><button id="phoneBtn" class="primary">📱 كاميرا الموبايل (QR)</button></div>
     </div>
@@ -216,6 +228,17 @@
       <h3>الصور</h3>
       <div class="hint" style="margin:0 0 10px">الصور بتتحفظ تلقائيًا في المتصفح وبترجع بعد الـ refresh.</div>
       <div class="row" style="margin:0"><button id="pickDir">📁 نسخة تلقائية في فولدر</button><span id="dirName" style="font-size:13px;color:var(--mut)"></span></div>
+    </div>
+    <div class="grp">
+      <h3>🔎 البحث عن الصور بالسيلفي</h3>
+      <div id="findOff" class="hint" style="margin:0">دي ميزة بتحتاج التطبيق / السيرفر المحلي: افتح الـ booth من <b>localhost</b> وهتظهر هنا.</div>
+      <div id="findOn" style="display:none">
+        <div class="hint" style="margin:0 0 8px">الزائر يمسح الـ QR ده من الموبايل (على Wi-Fi الـ booth)، يصوّر سيلفي، ويلاقي صوره من اللي اتصوّر هنا.</div>
+        <div id="findQR" style="text-align:center"></div>
+        <div class="hint" id="findUrl" dir="ltr" style="word-break:break-all;text-align:center"></div>
+        <div class="hint" id="faceSt" style="margin:8px 0 0">—</div>
+        <div class="row" style="margin:8px 0 0"><button id="reindex">🧠 فهرس الصور من الأول</button></div>
+      </div>
     </div>
   </section>
 </div>
@@ -372,7 +395,7 @@ function rrect(x, X, Y, w, h, r) {
   x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath();
 }
 // ---- preferences (remembered in this browser): site colour from a logo, hide logos ----
-let prefs = { colorFrom: "config", hideLeft: false, hideRight: false, useFrame: true, camId: "", mirrorBy: {} };
+let prefs = { colorFrom: "config", hideLeft: false, hideRight: false, useFrame: true, camId: "", mirrorBy: {}, phoneZoom: null, fitBy: {} };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem("booth.prefs") || "{}")); } catch {}
 const savePrefs = () => { try { localStorage.setItem("booth.prefs", JSON.stringify(prefs)); } catch {} };
 
@@ -522,6 +545,17 @@ function drawContain(x, img, bx, by, bw, bh) {
 }
 
 // centered crop of the camera frame with the same aspect as the person area
+// Which part of the camera picture is shown in the frame's window. fit 0 = fill the window (crops the sides), 1 = show the whole picture (bars filled with a blurred copy).
+function fitFor() {                            // default: the picture fills the frame's window (no bars). The slider in settings can show more of it.
+  return prefs.fitBy?.[prefs.camId] ?? 0;
+}
+function placement() {
+  const vw = video.videoWidth, vh = video.videoHeight, f = fitFor();
+  const cover = Math.max(AW / vw, AH / vh), contain = Math.min(AW / vw, AH / vh), sc = cover + (contain - cover) * f;
+  const dw = Math.min(vw * sc, AW), dh = Math.min(vh * sc, AH), sw = dw / sc, sh = dh / sc;
+  return { s: sc, dw, dh, dx: (AW - dw) / 2, dy: (AH - dh) / 2, sx: (vw - sw) / 2, sy: (vh - sh) / 2, sw, sh, visible: (sw * sh) / (vw * vh) };
+}
+const bgTiny = document.createElement("canvas"); bgTiny.width = 24; bgTiny.height = 32;
 function cropRect() {
   const vw = video.videoWidth, vh = video.videoHeight, a = AW / AH;
   let cw, ch;
@@ -567,11 +601,17 @@ function renderCard(ctx, s, useMask = false) {
   if (!framed || frameState === "loading") { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); }
   if (framed && frameState === "loading") { ctx.restore(); return; }
   if (video.videoWidth) {
-    const r = cropRect(), pw = Math.round(AW * s), ph = Math.round(AH * s);
+    const P = placement(), pw = Math.round(AW * s), ph = Math.round(AH * s), k = pw / AW;
     if (pc.width !== pw || pc.height !== ph) { pc.width = pw; pc.height = ph; }
     pctx.globalCompositeOperation = "source-over"; pctx.clearRect(0, 0, pw, ph);
+    if (P.dw < AW - 0.5 || P.dh < AH - 0.5) {                                     // picture does not fill the window: blurred copy behind it
+      const bt = bgTiny.getContext("2d"), cv = Math.max(24 / video.videoWidth, 32 / video.videoHeight);
+      bt.drawImage(video, (24 - video.videoWidth * cv) / 2, (32 - video.videoHeight * cv) / 2, video.videoWidth * cv, video.videoHeight * cv);
+      pctx.imageSmoothingQuality = "high"; pctx.drawImage(bgTiny, 0, 0, pw, ph);
+      pctx.fillStyle = "rgba(0,0,0,.22)"; pctx.fillRect(0, 0, pw, ph);
+    }
     pctx.save(); if (isMirror()) { pctx.translate(pw, 0); pctx.scale(-1, 1); }   // mirror like a mirror (per camera, see settings)
-    pctx.drawImage(video, r.cx, r.cy, r.cw, r.ch, 0, 0, pw, ph); pctx.restore();
+    pctx.drawImage(video, P.sx, P.sy, P.sw, P.sh, P.dx * k, P.dy * k, P.dw * k, P.dh * k); pctx.restore();
     if (useMask && hasMask) {
       pctx.globalCompositeOperation = "destination-in";
       pctx.drawImage(mc, 0, 0, pw, ph);
@@ -601,10 +641,11 @@ function renderCard(ctx, s, useMask = false) {
 renderCard(lctx, LIVE_SCALE);
 
 function drawHand(lm) {
-  const r = cropRect(), vw = video.videoWidth, vh = video.videoHeight;
-  const pts = lm.map(p => ({
-    x: (AX + (((isMirror() ? vw - p.x * vw : p.x * vw) - r.cx) / r.cw) * AW) / W,
-    y: (AY + ((p.y * vh - r.cy) / r.ch) * AH) / H, z: 0 }));
+  const P = placement(), vw = video.videoWidth, vh = video.videoHeight;
+  const pts = lm.map(p => {
+    let x = P.dx + (p.x * vw - P.sx) * P.s; if (isMirror()) x = AW - x;
+    return { x: (AX + x) / W, y: (AY + P.dy + (p.y * vh - P.sy) * P.s) / H, z: 0 };
+  });
   drawing.drawConnectors(pts, GestureRecognizer.HAND_CONNECTIONS, { color: BRAND, lineWidth: 3 });
   drawing.drawLandmarks(pts, { color: "#ef8a73", radius: 3 });
 }
@@ -626,6 +667,16 @@ function isOK(lm) {
 
 // ---- camera choice (laptop cam, iPhone/Android over USB or Wi-Fi apps...) ----
 let camStream = null;
+const fitOf = () => Math.round(100 * fitFor());
+function syncFitUi() { $("fit").value = fitOf(); $("fitVal").textContent = fitOf() + "%"; }
+$("fit").oninput = () => { (prefs.fitBy ||= {})[prefs.camId] = +$("fit").value / 100; $("fitVal").textContent = $("fit").value + "%"; };
+$("fit").onchange = savePrefs;
+setInterval(() => {                                                    // tell the operator how much of the camera picture ends up in the frame
+  if (!video.videoWidth) return;
+  const P = placement(), pct = Math.round(P.visible * 100);
+  $("cropInfo").textContent = `الصورة الواردة ${video.videoWidth}×${video.videoHeight} — الظاهر في الإطار ${pct}% منها` + (pct < 60 ? "  ⚠️ بتتقص كتير: لفّ الموبايل بالطول أو زوّد الظهور" : "");
+  if (document.activeElement !== $("fit")) syncFitUi();
+}, 1000);
 const phone = { stream: null, facing: "user", room: "", es: null, pc: null, sid: "", chain: Promise.resolve() };   // phone camera arriving over the Wi-Fi
 const isMirror = () => prefs.mirrorBy?.[prefs.camId] ?? true;      // webcams look right mirrored; a phone's back camera usually doesn't
 async function openCamera(id) {
@@ -643,7 +694,7 @@ async function openCamera(id) {
   prefs.camId = id === "phone" ? "phone" : (st.deviceId || id || "");
   prefs.mirrorBy ||= {};
   if (!(prefs.camId in prefs.mirrorBy)) prefs.mirrorBy[prefs.camId] = (id === "phone" ? phone.facing : st.facingMode) !== "environment";
-  savePrefs(); $("mirror").checked = isMirror();
+  savePrefs(); $("mirror").checked = isMirror(); syncFitUi();
   t.onended = () => setStatus("📷 الكاميرا اتفصلت — اختار كاميرا تانية من الإعدادات");
 }
 async function listCameras() {
@@ -693,6 +744,7 @@ function connectPhoneSignal() {
 }
 async function onPhoneMsg(m) {
   if (m.type === "hello") { phone.facing = m.facing || "user"; return; }
+  if (m.type === "caps") { phone.zoom = m.zoom; updateZoomUi(); return; }
   if (m.type === "shoot") {                                                   // the phone's shutter button
     if (!running) phoneNotify({ type: "busy", why: "شغّل الكاميرا في الـ booth الأول" });
     else if (counting) phoneNotify({ type: "busy", why: "الـ booth بيصوّر دلوقتي" });
@@ -708,7 +760,7 @@ async function onPhoneMsg(m) {
     pc.onicecandidate = e => { if (e.candidate) phoneSend({ type: "ice", sid: m.sid, candidate: e.candidate }); };
     pc.onconnectionstatechange = () => {
       if (phone.pc !== pc) return;
-      if (pc.connectionState === "connected") setPhoneStatus("✓ الموبايل متصل", true);
+      if (pc.connectionState === "connected") { setPhoneStatus("✓ الموبايل متصل", true); updateZoomUi(); }
       else if (pc.connectionState === "failed" || pc.connectionState === "disconnected") setPhoneStatus("الاتصال بالموبايل اتقطع…", false);
     };
     pc.ontrack = ev => { if (ev.track.kind === "video") onPhoneStream(ev.streams[0] || new MediaStream([ev.track])); };
@@ -719,8 +771,29 @@ async function onPhoneMsg(m) {
     try { await phone.pc.addIceCandidate(m.candidate); } catch {}
   }
 }
+// ---- phone camera zoom, driven from here ----
+function updateZoomUi() {
+  const z = phone.zoom, on = !!z && phone.pc?.connectionState === "connected";
+  $("zoomBox").style.display = on ? "" : "none";
+  $("zoomNo").style.display = !z && phone.stream ? "" : "none";
+  if (!on) return;
+  const r = $("phoneZoom"); r.min = z.min; r.max = z.max; r.step = z.step || 0.1;
+  let v = z.value;
+  if (prefs.phoneZoom != null && prefs.phoneZoom >= z.min && prefs.phoneZoom <= z.max && Math.abs(prefs.phoneZoom - z.value) > 0.01) { v = prefs.phoneZoom; phoneNotify({ type: "zoom", value: v }); }   // remember the last zoom
+  r.value = v; $("phoneZoomVal").textContent = (+v).toFixed(1) + "×";
+}
+let zoomRaf = 0;
+$("phoneZoom").oninput = () => {
+  const v = +$("phoneZoom").value; $("phoneZoomVal").textContent = v.toFixed(1) + "×"; prefs.phoneZoom = v;
+  if (!zoomRaf) zoomRaf = requestAnimationFrame(() => { zoomRaf = 0; phoneNotify({ type: "zoom", value: +$("phoneZoom").value }); });
+};
+$("phoneZoom").onchange = savePrefs;
+const setBoothZoom = v => { $("phoneZoom").value = v; $("phoneZoom").oninput(); savePrefs(); };
+$("zoomMin").onclick = () => setBoothZoom($("phoneZoom").min);
+$("zoomOne").onclick = () => setBoothZoom(Math.min(Math.max(1, +$("phoneZoom").min), +$("phoneZoom").max));
+
 async function onPhoneStream(stream) {
-  phone.stream = stream; setPhoneStatus(phone.pc?.connectionState === "connected" ? "✓ الموبايل متصل" : "⏳ بوصّل…", phone.pc?.connectionState === "connected");
+  phone.stream = stream; updateZoomUi(); setPhoneStatus(phone.pc?.connectionState === "connected" ? "✓ الموبايل متصل" : "⏳ بوصّل…", phone.pc?.connectionState === "connected");
   stream.getVideoTracks()[0].onended = () => setStatus("📱 الموبايل اتفصل");
   await listCameras();
   if (running) { try { await swapCamera("phone"); setStatus("📱 بستخدم كاميرا الموبايل"); } catch (e) { console.error(e); } }
@@ -814,7 +887,7 @@ async function startP2P() {
   pc.onconnectionstatechange = () => {
     if (phone.pc !== pc) return;
     const st = pc.connectionState;
-    if (st === "connected") { stopP2PScan(); setPhoneStatus("✓ الموبايل متصل", true); setTimeout(() => $("pq").classList.contains("open") && $("pq").dataset.mode === "p2p" && $("pq").classList.remove("open"), 1500); }
+    if (st === "connected") { stopP2PScan(); updateZoomUi(); setPhoneStatus("✓ الموبايل متصل", true); setTimeout(() => $("pq").classList.contains("open") && $("pq").dataset.mode === "p2p" && $("pq").classList.remove("open"), 1500); }
     else if (st === "failed") setPhoneStatus("الاتصال فشل — تأكد إنهم على نفس الـ Wi-Fi وجرّب تاني", false);
     else if (st === "disconnected") setPhoneStatus("الاتصال اتقطع…", false);
   };
@@ -985,7 +1058,7 @@ async function capture() {
   const blob = await new Promise(r => framePrint(c, prefs.useFrame && frameState === "ok").toBlob(r, "image/jpeg", 0.93));
   const rec = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 6), ts: Date.now(), blob, token: rndStr(20) };
   photos.push({ id: rec.id, ts: rec.ts, url: URL.createObjectURL(blob), token: rec.token }); sel = photos.length - 1; justAdded = sel;
-  dbPut(rec); saveToFolder(rec); uploadShare(photos[sel]);
+  dbPut(rec); saveToFolder(rec); { const p = photos[sel]; uploadShare(p).then(ok => ok && queueIndex(p)); }
   const f = $("flash"); f.style.transition = "none"; f.style.opacity = .6;
   requestAnimationFrame(() => { f.style.transition = "opacity .4s"; f.style.opacity = 0; });
   render(); setStatus("📸 تم التصوير!");
@@ -1023,7 +1096,7 @@ const rndStr = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => "
 async function ensureShare(p) {                          // older photos get a link the first time they are opened
   if (p.token) return;
   p.token = rndStr(20);
-  try { const blob = await (await fetch(p.url)).blob(); await dbPut({ id: p.id, ts: p.ts || Date.now(), blob, token: p.token }); } catch {}
+  try { const blob = await (await fetch(p.url)).blob(); await dbPut({ id: p.id, ts: p.ts || Date.now(), blob, token: p.token, indexed: p.indexed, faceCount: p.faceCount }); } catch {}
 }
 async function uploadShare(p) {
   if (!lan?.ip || !p.token) return false;
@@ -1032,9 +1105,51 @@ async function uploadShare(p) {
     const blob = await (await fetch(p.url)).blob();
     const r = await fetch(`/photo/${p.token}`, { method: "PUT", body: blob });
     p.shared = r.ok;
+    if (p.shared) {                                        // a small copy for the search results
+      try {
+        const bmp = await createImageBitmap(blob), c = document.createElement("canvas");
+        c.width = 420; c.height = Math.round(420 * bmp.height / bmp.width); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+        await fetch(`/photo/${p.token}/thumb`, { method: "PUT", body: await new Promise(r => c.toBlob(r, "image/jpeg", 0.8)) });
+      } catch {}
+    }
   } catch { p.shared = false; }
   return p.shared;
 }
+
+// ---- finding people by face: every shared photo gets its faces fingerprinted (same models as the Together 11 gallery, loaded from this laptop) ----
+let FACES = null;
+const facesLib = async () => FACES ||= await import("./faces-client.js");
+let idxChain = Promise.resolve(), idxPending = 0;
+function refreshFaceSt() {
+  const e = $("faceSt"); if (!e) return;
+  const done = photos.filter(p => p.indexed).length, faces = photos.reduce((n, p) => n + (p.faceCount || 0), 0);
+  e.textContent = `🧠 ${done} من ${photos.length} صورة مفهرسة (${faces} وش)` + (idxPending ? ` — شغّال على ${idxPending}…` : "");
+}
+async function indexPhoto(p) {
+  if (!(await uploadShare(p))) return;
+  const F = await facesLib();
+  const blob = await (await fetch(p.url)).blob(), bmp = await createImageBitmap(blob);
+  const M = 90, c = document.createElement("canvas"); c.width = AW; c.height = AH;       // only the camera window (the frame's painted logos are not people)
+  c.getContext("2d").drawImage(bmp, M + AX, M + AY, AW, AH, 0, 0, AW, AH);
+  const list = await F.facesIn(c), W2 = W + 2 * M, H2 = H + 2 * M;
+  const faces = list.map(f => ({ b: [(f.b[0] + M + AX) / W2 * 1000, (f.b[1] + M + AY) / H2 * 1000, f.b[2] / W2 * 1000, f.b[3] / H2 * 1000].map(Math.round), d: F.packDesc(f.d) }));
+  const r = await fetch(`/photo/${p.token}/faces`, { method: "PUT", body: JSON.stringify({ faces }) });
+  if (r.ok) { p.indexed = true; p.faceCount = faces.length; try { await dbPut({ id: p.id, ts: p.ts || Date.now(), blob, token: p.token, indexed: true, faceCount: faces.length }); } catch {} }
+}
+function queueIndex(p) {
+  if (!lan?.ip || !p?.token || p.indexed || p.indexing) return;
+  p.indexing = true; idxPending++; refreshFaceSt();
+  idxChain = idxChain.then(() => indexPhoto(p)).catch(e => console.warn("face index failed", e)).finally(() => { p.indexing = false; idxPending--; refreshFaceSt(); });
+}
+function indexAll() { if (!lan?.ip) return; photos.forEach(async p => { await ensureShare(p); queueIndex(p); }); }
+function refreshFindUi() {
+  const on = !!lan?.ip; $("findOn").style.display = on ? "" : "none"; $("findOff").style.display = on ? "none" : "";
+  if (!on) return;
+  const url = `http://${lan.ip}:${lan.httpPort}/find.html`;
+  try { const qr = qrcode(0, "M"); qr.addData(url); qr.make(); $("findQR").innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true }); } catch {}
+  $("findUrl").textContent = url; refreshFaceSt();
+}
+$("reindex").onclick = () => { photos.forEach(p => { p.indexed = false; p.faceCount = 0; }); indexAll(); };
 const dropShare = p => { if (lan?.ip && p?.token) fetch(`/photo/${p.token}`, { method: "DELETE" }).catch(() => {}); };
 async function showShare() {
   const box = $("share"), p = lbMode === "photo" ? photos[sel] : null;
@@ -1208,7 +1323,7 @@ $("frameReset").onclick = async () => {
 applyVisibility();   // after everything above exists (calling it earlier hit a not-yet-initialized const)
 // ---- restore saved photos + folder on load ----
 initFrame();
-detectLan().then(() => { if (lan?.ip) connectPhoneSignal(); });   // listen for a phone even before the dialog is opened
+detectLan().then(() => { if (lan?.ip) connectPhoneSignal(); refreshFindUi(); indexAll(); });   // listen for a phone even before the dialog is opened
 $("pickDir").style.display = hasPicker ? "" : "none";
 $("pickDir").onclick = async () => {
   try {
@@ -1224,8 +1339,8 @@ $("pickDir").onclick = async () => {
     navigator.storage?.persist?.();
     if (hasPicker) { dirHandle = (await idb("kv", "readonly", s => s.get("dir"))) || null; if (dirHandle) $("dirName").textContent = "📁 " + dirHandle.name; }
     const recs = (await dbAll()).sort((a, b) => a.ts - b.ts);
-    for (const r of recs) photos.push({ id: r.id, ts: r.ts, url: URL.createObjectURL(r.blob), token: r.token });
-    sel = photos.length - 1; render();
+    for (const r of recs) photos.push({ id: r.id, ts: r.ts, url: URL.createObjectURL(r.blob), token: r.token, indexed: r.indexed, faceCount: r.faceCount });
+    sel = photos.length - 1; render(); indexAll();
     if (recs.length) setStatus(`رجّعت ${recs.length} صورة محفوظة`);
   } catch (e) { console.warn("storage unavailable", e); }
 })();

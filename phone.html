@@ -44,10 +44,16 @@
     <div id="flash"></div>
   </div>
   <div id="st">جاهز</div>
+  <div id="dims" style="text-align:center;font-size:13px;color:#52688a;margin-top:-6px"></div>
+  <div id="zoomRow" style="display:none">
+    <label for="zoom" style="font-size:14px;color:#52688a">🔍 الزوم <b id="zoomVal" style="color:#0b4a8a">1.0×</b></label>
+    <input id="zoom" type="range" style="width:100%">
+  </div>
   <button id="shoot" disabled>📸 صوّر</button>
   <div class="row">
     <button id="go" class="primary">▶ ابدأ</button>
     <button id="flip" disabled>🔄 اقلب الكاميرا</button>
+    <button id="lens" style="display:none">🔭 العدسة</button>
   </div>
 
   <div id="ans">
@@ -93,12 +99,44 @@ function iceComplete(p, ms = 4000) {
   });
 }
 
+// 3:4 portrait: it matches the booth's frame window (so nothing gets cropped there) and it is the sensor's full-width 4:3 mode = the widest view
+let lensId = "";                                           // chosen back lens (wide / ultra-wide ...), "" = the browser's default for the facing side
 async function getStream() {
-  return navigator.mediaDevices.getUserMedia({
-    video: { facingMode: { ideal: facing }, width: { ideal: 1080 }, height: { ideal: 1920 }, frameRate: { ideal: 30 } }, audio: false
-  });
+  const base = { width: { ideal: 1080 }, height: { ideal: 1440 }, aspectRatio: { ideal: 3 / 4 }, frameRate: { ideal: 30 } };
+  const video = lensId ? { ...base, deviceId: { exact: lensId } } : { ...base, facingMode: { ideal: facing } };
+  try { return await navigator.mediaDevices.getUserMedia({ video, audio: false }); }
+  catch (e) { if (!lensId) throw e; lensId = ""; return navigator.mediaDevices.getUserMedia({ video: { ...base, facingMode: { ideal: facing } }, audio: false }); }
 }
-function noteFacing() { facing = stream.getVideoTracks()[0].getSettings().facingMode || facing; }
+async function backLenses() {                              // Android lists each back lens separately (after the camera permission is given)
+  try {
+    const d = (await navigator.mediaDevices.enumerateDevices()).filter(x => x.kind === "videoinput" && /back|rear|environment|خلف/i.test(x.label));
+    return d;
+  } catch { return []; }
+}
+async function refreshLensBtn() {
+  const n = (await backLenses()).length;
+  $("lens").style.display = n > 1 && facing === "environment" ? "" : "none";
+}
+async function nextLens() {                                // cycle through the back lenses: 1x, ultra-wide, tele ...
+  $("lens").disabled = true;
+  try {
+    const list = await backLenses(); if (list.length < 2) return;
+    const cur = stream?.getVideoTracks()[0].getSettings().deviceId, i = list.findIndex(d => d.deviceId === cur);
+    lensId = list[(i + 1) % list.length].deviceId;
+    const old = stream; stream = await getStream(); noteFacing();
+    $("pv").srcObject = stream; reportCaps();
+    const sender = pc?.getSenders().find(x => x.track?.kind === "video");
+    if (sender) await sender.replaceTrack(stream.getVideoTracks()[0]);
+    old.getTracks().forEach(t => t.stop());
+    send({ type: "hello", facing });
+    setSt("العدسة: " + (list.find(d => d.deviceId === lensId)?.label || "تانية"), "ok");
+  } catch (e) { setSt("مقدرتش أغيّر العدسة: " + (e.message || e.name), "bad"); }
+  $("lens").disabled = false;
+}
+function noteFacing() {
+  const st = stream.getVideoTracks()[0].getSettings(); facing = st.facingMode || facing;
+  $("dims").textContent = st.width && st.height ? `${st.width}×${st.height}${st.width > st.height ? " — أفقي! لفّ الموبايل بالطول" : " — طولي ✓"}` : "";
+}
 
 async function lockScreen() { try { wake = await navigator.wakeLock?.request("screen"); } catch {} }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && stream) lockScreen(); });
@@ -107,7 +145,23 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 const buzz = () => { try { navigator.vibrate?.(120); } catch {} };
 function flash() { const f = $("flash"); f.style.transition = "none"; f.style.opacity = .85; requestAnimationFrame(() => { f.style.transition = "opacity .5s"; f.style.opacity = 0; }); }
 function shootBusy(b) { $("shoot").disabled = b || !ready; }
+// ---- camera zoom (Android Chrome exposes it; iPhone Safari does not) — the booth can drive it too ----
+function reportCaps() {
+  const t = stream?.getVideoTracks()[0], c = t?.getCapabilities?.().zoom;
+  if (!c) { $("zoomRow").style.display = "none"; send({ type: "caps", zoom: null }); return; }
+  const cur = t.getSettings().zoom ?? c.min, z = $("zoom");
+  z.min = c.min; z.max = c.max; z.step = c.step || 0.1; z.value = cur; $("zoomVal").textContent = (+cur).toFixed(1) + "×"; $("zoomRow").style.display = "";
+  send({ type: "caps", zoom: { min: c.min, max: c.max, step: c.step || 0.1, value: cur } });
+}
+async function setZoom(v) {
+  const t = stream?.getVideoTracks()[0]; v = +v; if (!t || Number.isNaN(v)) return;
+  try { await t.applyConstraints({ advanced: [{ zoom: v }] }); $("zoom").value = v; $("zoomVal").textContent = v.toFixed(1) + "×"; }
+  catch (e) { console.warn("zoom", e); }
+}
+$("zoom").oninput = () => { setZoom($("zoom").value); };
+
 function onBoothMsg(m) {
+  if (m.type === "zoom") { setZoom(m.value); return; }
   if (m.type === "count") { $("cnt").textContent = m.n; setSt("📸 جاهز… " + m.n, "ok"); }
   else if (m.type === "shot") { $("cnt").textContent = ""; flash(); setSt("✓ اتصورت! 🎉", "ok"); buzz(); shootBusy(false); }
   else if (m.type === "busy") { setSt("⚠️ " + (m.why || "الـ booth مش جاهز"), "bad"); shootBusy(false); }
@@ -140,7 +194,7 @@ async function start() {
   try { stream = await getStream(); }
   catch (e) { setSt("مقدرتش أفتح الكاميرا: " + (e.message || e.name), "bad"); $("go").disabled = false; return; }
   noteFacing();
-  $("pv").srcObject = stream; $("over").style.display = "none"; $("flip").disabled = false;
+  $("pv").srcObject = stream; $("over").style.display = "none"; $("flip").disabled = false; refreshLensBtn();
   lockScreen();
   if (P2P) connectP2P().catch(e => { console.error(e); setSt("حصل خطأ في الربط: " + (e.message || e), "bad"); });
   else connectSignal();
@@ -175,7 +229,7 @@ async function connectP2P() {
   setSt("بجهّز الربط…");
   const my = sid = Math.random().toString(36).slice(2), live = () => my === sid;
   const peer = pc = new RTCPeerConnection({ iceServers: [] });                         // same Wi-Fi only
-  peer.ondatachannel = e => { dc = e.channel; dc.onopen = () => send({ type: "hello", facing }); dc.onmessage = ev => onBoothMsg(JSON.parse(ev.data)); };
+  peer.ondatachannel = e => { dc = e.channel; dc.onopen = () => { send({ type: "hello", facing }); reportCaps(); }; dc.onmessage = ev => onBoothMsg(JSON.parse(ev.data)); };
   peer.onconnectionstatechange = () => onState(peer, live);
   const offerSdp = compactPayload ? mkSdp("offer", JSON.parse(await unpack(compactPayload))) : await unpack(offerPayload);
   await peer.setRemoteDescription({ type: "offer", sdp: offerSdp });
@@ -214,7 +268,7 @@ async function offer() {
   stream.getTracks().forEach(t => peer.addTrack(t, stream));
   peer.onicecandidate = e => { if (e.candidate && live()) post({ type: "ice", sid: my, candidate: e.candidate }); };
   peer.onconnectionstatechange = () => onState(peer, live);
-  await post({ type: "hello", facing }); if (!live()) return;
+  await post({ type: "hello", facing }); reportCaps(); if (!live()) return;
   const o = await peer.createOffer(); if (!live()) return;
   await peer.setLocalDescription(o); if (!live()) return;
   await post({ type: "offer", sid: my, sdp: peer.localDescription });
@@ -223,19 +277,19 @@ async function offer() {
 
 async function flip() {
   $("flip").disabled = true;
-  const old = stream; facing = facing === "user" ? "environment" : "user";
+  const old = stream; facing = facing === "user" ? "environment" : "user"; lensId = "";
   try {
     stream = await getStream(); noteFacing();
-    $("pv").srcObject = stream;
+    $("pv").srcObject = stream; reportCaps();
     const sender = pc?.getSenders().find(s => s.track?.kind === "video");
     if (sender) await sender.replaceTrack(stream.getVideoTracks()[0]);
     old.getTracks().forEach(t => t.stop());
-    send({ type: "hello", facing });
+    send({ type: "hello", facing }); refreshLensBtn();
   } catch (e) { stream = old; setSt("مقدرتش أقلب الكاميرا: " + (e.message || e.name), "bad"); }
   $("flip").disabled = false;
 }
 
-$("go").onclick = start; $("flip").onclick = flip;
+$("go").onclick = start; $("flip").onclick = flip; $("lens").onclick = nextLens;
 if (P2P) $("over").textContent = 'اضغط "ابدأ" وسمّح بالكاميرا، وبعدين هيظهر QR وجّهه للاب';
 </script>
 </body>
