@@ -86,6 +86,30 @@
   #shareOffLink { display:inline-block; margin-top:10px; font-size:14px; font-weight:700; color:var(--acc); }
   #shareSt { font-size:12.5px; margin-top:6px; color:var(--mut); }
   #lb[data-mode="collage"] #share { display:none !important; }
+  #lbStyles { display:none; max-width:96vw; margin:0; gap:6px; }
+  #lbStyles button { padding:7px 12px; font-size:13px; }
+  #lbStyles button.on { background:var(--acc); color:#fff; }
+  #lb.open[data-mode="collage"] #lbStyles { display:flex; }
+  #lb[data-mode="collage"] #latest { max-height:62vh; }
+  #lbStyles, #lbOpts, #heroPick { flex:none; }
+  #heroPick { display:none; align-items:center; gap:6px; max-width:92vw; overflow-x:auto; padding:6px 10px; background:var(--btn); border-radius:12px; font-size:13px; }
+  #heroPick img { height:54px; border-radius:6px; cursor:pointer; opacity:.7; border:2px solid transparent; flex:none; }
+  #heroPick img.on { opacity:1; border-color:var(--acc); }
+  #heroPick button { padding:6px 10px; flex:none; font-size:13px; }
+  #heroPick button.on { background:var(--acc); color:#fff; }
+  #heroPick .sep { margin-inline-start:10px; flex:none; }
+  #lbTest { display:none; align-items:center; gap:6px; font-size:13px; color:#fff; flex:none; }
+  #lbTest input { width:58px; padding:6px; border-radius:8px; border:1px solid var(--bd,#ccc); text-align:center; }
+  #lbTest button { padding:6px 12px; }
+  #lb.open[data-mode="collage"] #lbTest { display:flex; }
+  #lbOpts { font-size:14px; }
+  #lbOpts { display:none; align-items:center; gap:8px; flex-wrap:wrap; justify-content:center; }
+  #lb.open[data-mode="collage"] #lbOpts { display:flex; }
+  #logoSz { align-items:center; gap:5px; background:var(--btn); padding:4px 10px; border-radius:20px; font-size:13px; }
+  #logoSz button { padding:4px 9px; font-size:13px; }
+  #logoSz button.on { background:var(--acc); color:#fff; }
+  #lbOpts label { background:var(--btn); padding:7px 14px; border-radius:20px; }
+  #lbOpts label { cursor:pointer; user-select:none; }
   #latest { max-height:78vh; max-width:max(260px, min(92vw, calc(100vw - 340px))); border-radius:10px; box-shadow:0 20px 60px #0008; }
 
   /* settings popover */
@@ -269,6 +293,8 @@
       <div class="row" style="margin:0">
         <button id="collageBtn" class="primary" style="display:none">🧩 كولاج + لوجو</button>
         <button id="collageBtn2" class="primary" style="display:none">🖼️ كولاج بدون لوجو</button>
+        <button id="collageBtn3" class="primary" style="display:none">🎨 كولاج سكرابوك</button>
+        <button id="testBtn" title="جرّب أشكال الكولاج بصور تجريبية بأي عدد">🧪 تجربة الأشكال</button>
         <button id="clearAll" class="danger" style="display:none">مسح الكل</button>
       </div>
     </div>
@@ -342,6 +368,10 @@
       </div>
     </aside>
   </div>
+  <div id="lbStyles" class="row"></div>
+  <div id="lbOpts"></div>
+  <div id="lbTest"></div>
+  <div id="heroPick"></div>
   <div class="row">
     <button id="dl" class="primary">تحميل</button>
     <button id="delSel" class="danger">مسح</button>
@@ -422,7 +452,7 @@ function rrect(x, X, Y, w, h, r) {
   x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath();
 }
 // ---- preferences (remembered in this browser): site colour from a logo, hide logos ----
-let prefs = { colorFrom: "config", hideLeft: false, hideRight: false, useFrame: true, camId: "", mirrorBy: {}, phoneZoom: null, fitBy: {}, outScale: "auto" };
+let prefs = { colorFrom: "config", hideLeft: false, hideRight: false, useFrame: true, camId: "", mirrorBy: {}, phoneZoom: null, fitBy: {}, outScale: "auto", collageLogo: true, heroSize: 2 };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem("booth.prefs") || "{}")); } catch {}
 const savePrefs = () => { try { localStorage.setItem("booth.prefs", JSON.stringify(prefs)); } catch {} };
 
@@ -1162,7 +1192,7 @@ function render() {
   $("n").textContent = photos.length;
   if (sel >= photos.length) sel = photos.length - 1;
   $("empty").style.display = photos.length ? "none" : "flex";
-  $("clearAll").style.display = $("collageBtn").style.display = $("collageBtn2").style.display = photos.length ? "inline-block" : "none";
+  $("clearAll").style.display = $("collageBtn").style.display = $("collageBtn2").style.display = $("collageBtn3").style.display = photos.length ? "inline-block" : "none";
   if (!photos.length) closeLB(); else if ($("lb").classList.contains("open") && lbMode === "photo") { lbUrl = photos[sel].url; $("latest").src = lbUrl; showShare(); }
   $("board").innerHTML = photos.map((p, i) =>
     `<div class="th${i === justAdded ? " new" : ""}" data-i="${i}" style="--r:${rot(i)}deg"><img src="${p.url}"><button class="x" data-x="${i}" title="مسح">✕</button></div>`).reverse().join("");
@@ -1282,7 +1312,7 @@ function openLB() {
   showShare();
 }
 function closeLB() {
-  $("lb").classList.remove("open");
+  $("lb").classList.remove("open"); testN = 0; if ($("tN")) $("tN").value = "";
   if (lbMode === "collage" && lbUrl) { URL.revokeObjectURL(lbUrl); lbUrl = ""; }
   lbMode = "photo";
 }
@@ -1293,6 +1323,26 @@ $("board").onclick = e => {
 $("lb").onclick = e => { if (e.target === $("lb")) closeLB(); };
 $("lbClose").onclick = closeLB;
 // ---- big collage: every photo in a grid around the لجنة جمعة logo in the middle ----
+// test photos: N fake cards (numbered, in the real frame) to try every collage style with any count — nothing is saved, the real photos are untouched
+let testN = 0; const testPics = [], cpMemo = { n: -1, arr: null };
+function testPhoto(i) {
+  if (testPics[i]) return testPics[i];
+  const w = 460, h = 660, c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d");
+  const [c0, c1] = backdrop(); const gr = x.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, c0); gr.addColorStop(1, c1); x.fillStyle = gr; x.fillRect(0, 0, w, h);
+  const hue = (i * 47) % 360, ax = frameInfo?.win ? frameInfo.win.x / W * w : w * 0.12, ay = frameInfo?.win ? frameInfo.win.y / H * h : h * 0.12;
+  const aw = frameInfo?.win ? frameInfo.win.w / W * w : w * 0.76, ah = frameInfo?.win ? frameInfo.win.h / H * h : h * 0.76;
+  x.fillStyle = `hsl(${hue} 55% 62%)`; x.fillRect(ax, ay, aw, ah);
+  x.fillStyle = `hsl(${hue} 45% 82%)`; x.beginPath(); x.arc(ax + aw / 2, ay + ah * 0.38, aw * 0.17, 0, 7); x.fill();
+  x.beginPath(); x.ellipse(ax + aw / 2, ay + ah * 0.78, aw * 0.3, ah * 0.2, 0, Math.PI, 0); x.fill();
+  x.fillStyle = "#fff"; x.font = `700 ${Math.round(aw * 0.22)}px system-ui, sans-serif`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(String(i + 1), ax + aw / 2, ay + ah * 0.16);
+  if (frameInfo?.canvas) x.drawImage(frameInfo.canvas, 0, 0, w, h);
+  return testPics[i] = { id: "t" + i, url: c.toDataURL("image/jpeg", 0.85) };
+}
+const cp = () => {                                           // the photos the collages use: the fake ones in test mode, else the real board
+  if (!testN) return photos;
+  if (cpMemo.n !== testN) { cpMemo.n = testN; cpMemo.arr = Array.from({ length: testN }, (_, i) => testPhoto(i)); }
+  return cpMemo.arr;
+};
 const PHOTO_AR = 1380 / 1980;                 // saved-photo aspect (w/h)
 const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
 function pickGrid(n) {
@@ -1310,9 +1360,23 @@ function pickGrid(n) {
     }
   return best;
 }
+function logoGrid(n) {                                 // grid around the logo; prefs.logoSize = block side in photos (1-4), 0/absent = automatic
+  const z = prefs.logoSize;
+  if ([1, 2, 3, 4].includes(z) && n >= 4) return blockGrid(n, z, z) || pickGrid(n);
+  return n >= 8 ? pickGrid(n) : blockGrid(n, 1, 1);
+}
+function blockGrid(k, bw, bh) {                     // a small grid for k photos around a bw x bh block in the middle
+  let best = null;
+  for (let cols = bw + 1; cols <= 24; cols++) for (let rows = bh + 1; rows <= 24; rows++) {
+    const cap = cols * rows - bw * bh; if (cap < k) continue;
+    const sc = Math.abs(Math.log((cols * PHOTO_AR / rows) / 1.5)) + 5 * (cap - k) / cap + 0.15 * ((cols - bw) % 2 + (rows - bh) % 2);
+    if (!best || sc < best.sc) best = { cols, rows, bw, bh, sc };
+  }
+  return best;
+}
 async function makeCollage() {
-  const n = photos.length; if (!n) return;
-  const g = pickGrid(n);
+  const n = cp().length; if (!n) return;
+  const g = logoGrid(n);
   const btn = $("collageBtn"); btn.disabled = true; setStatus("🧩 بجهّز الكولاج…");
   try {
     let cw = Math.min(460, Math.floor(7000 / g.cols));
@@ -1325,7 +1389,7 @@ async function makeCollage() {
     let idx = 0;
     for (let r = 0; r < g.rows && idx < n; r++) for (let col = 0; col < g.cols && idx < n; col++) {
       if (col >= bx0 && col < bx0 + g.bw && r >= by0 && r < by0 + g.bh) continue;   // logo block: no photos under it
-      const img = await loadImg(photos[idx++].url);                                  // one at a time = low memory
+      const img = await loadImg(cp()[idx++].url);                                  // one at a time = low memory
       x.drawImage(img, (g.cols - 1 - col) * cw, r * ch, cw, ch);                     // right-to-left like the page
     }
     // center: logo floating on the background (no box), as big as the free area allows
@@ -1344,13 +1408,14 @@ function paintBackdrop(x, w, ch, rows) {
 }
 async function showCollage(c, n, name) {           // canvas -> JPEG -> lightbox with a download button
   const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.9));
+  if (lbMode === "collage" && lbUrl) URL.revokeObjectURL(lbUrl);
   lbMode = "collage"; showShare(); lbUrl = URL.createObjectURL(blob); lbName = `${name}-${Date.now()}.jpg`;
   $("latest").src = lbUrl; $("delSel").style.display = "none"; $("lb").classList.add("open");
   setStatus(`🧩 الكولاج جاهز (${n} صورة)`);
 }
 // tidy collage, no logo: balanced rows (counts differ by at most one), shorter rows centered, ~3:2 poster
 async function makeTidyCollage() {
-  const n = photos.length; if (!n) return;
+  const n = cp().length; if (!n) return;
   let best = null;
   for (let rows = 1; rows <= 40; rows++) {
     const per = Math.ceil(n / rows), score = Math.abs(Math.log((per * PHOTO_AR / rows) / 1.5)) + 0.4 * (rows * per - n) / n;
@@ -1369,7 +1434,7 @@ async function makeTidyCollage() {
     for (let r = 0; r < rows; r++) {
       const count = Math.floor((r + 1) * n / rows) - Math.floor(r * n / rows), off = (per - count) / 2 * cw;   // evenly spread; short rows centered
       for (let k = 0; k < count; k++) {
-        const img = await loadImg(photos[idx++].url);
+        const img = await loadImg(cp()[idx++].url);
         x.drawImage(img, off + (count - 1 - k) * cw, r * ch, cw, ch);                                         // right-to-left
       }
     }
@@ -1377,8 +1442,213 @@ async function makeTidyCollage() {
   } catch (e) { console.error(e); setStatus("حصل خطأ في الكولاج"); }
   btn.disabled = false;
 }
-$("collageBtn").onclick = makeCollage;
-$("collageBtn2").onclick = makeTidyCollage;
+
+// ---- scrapbook-style collages (paper background, prints with a white border + shadow, washi tape, the logo as a label). Every click = a new arrangement ----
+const mkRnd = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const palette = () => [BRAND, mix(BRAND, "#ffffff", 0.45), "#f4b942", "#e8735a", "#3aa9a1", "#e9d8a6", "#c97bb2"];
+function drawPaper(x, W, H, rnd, pal) {                      // warm cream paper, soft colour clouds, fine specks
+  const R = (a, b) => a + (b - a) * rnd(), cw = Math.min(W, H) / 3;
+  x.fillStyle = "#f6f0e4"; x.fillRect(0, 0, W, H);
+  for (let i = 0; i < 14; i++) {
+    const cx = R(0, W), cy = R(0, H), r = R(0.8, 1.8) * cw, gr = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+    gr.addColorStop(0, mix(pal[(rnd() * pal.length) | 0], "#ffffff", 0.35) + "40"); gr.addColorStop(1, "#ffffff00");
+    x.fillStyle = gr; x.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+  }
+  for (let i = 0; i < W * H / 900; i++) { x.fillStyle = rnd() < 0.5 ? "rgba(120,90,50,.07)" : "rgba(255,255,255,.35)"; x.fillRect(R(0, W), R(0, H), R(1, 3), R(1, 3)); }
+}
+function drawPrint(x, img, w, h, cw, rnd, pal, tape) {       // a print centred on (0,0): white border, shadow, optional tape on the top edge
+  const R = (a, b) => a + (b - a) * rnd(), pad = w * 0.028;
+  x.save();
+  x.shadowColor = "rgba(40,25,5,.38)"; x.shadowBlur = cw * 0.07; x.shadowOffsetX = cw * 0.012; x.shadowOffsetY = cw * 0.03;
+  x.fillStyle = "#fffdf8"; x.fillRect(-w / 2 - pad, -h / 2 - pad, w + 2 * pad, h + 2 * pad);
+  x.shadowColor = "transparent"; x.drawImage(img, -w / 2, -h / 2, w, h);
+  if (tape) {
+    x.translate(R(-0.2, 0.2) * w, -h / 2 - pad); x.rotate(R(-0.25, 0.25));
+    x.globalAlpha = 0.8; x.fillStyle = pal[(rnd() * pal.length) | 0]; const tw = w * R(0.28, 0.38), th = w * 0.075;
+    x.shadowColor = "rgba(0,0,0,.18)"; x.shadowBlur = th * 0.3;
+    x.beginPath(); x.moveTo(-tw / 2, -th / 2); for (let t = 0; t <= 4; t++) x.lineTo(-tw / 2 + (t / 4) * tw, -th / 2 + (t % 2 ? 1.5 : 0)); x.lineTo(tw / 2, th / 2); for (let t = 4; t >= 0; t--) x.lineTo(-tw / 2 + (t / 4) * tw, th / 2 - (t % 2 ? 1.5 : 0)); x.closePath(); x.fill();
+  }
+  x.restore();
+}
+// opts: tilt (max rotation, radians), k (print size vs its cell: [min,max]), jit (random shift as a fraction of the cell), hero (one big featured photo in the middle instead of the logo)
+async function makeScrapCollage(opts = {}) {
+  const { tilt = 0.09, k: kr = [1.08, 1.22], jit = 0.07, hero = false, name = "collage-scrapbook" } = opts;
+  if (!cp().length) return;
+  const rnd = mkRnd(Date.now() & 0x7fffffff), R = (a, b) => a + (b - a) * rnd();
+  const heroMode = hero && cp().length >= 5, hsz = [2, 3, 4].includes(prefs.heroSize) ? prefs.heroSize : 2;       // the featured piece takes the place of hsz x hsz photos (4 / 9 / 16)
+  const pickIdx = heroMode && heroPick && heroPick !== "logo" ? cp().findIndex(p => p.id === heroPick) : -1;       // heroPick: a photo id, or "logo" (default)
+  const heroIdx = pickIdx;
+  const list = cp().filter((_, i) => i !== heroIdx), n = list.length;
+  const wantLogo = !hero && prefs.collageLogo !== false, center = heroMode || wantLogo;
+  let g;
+  if (heroMode) g = blockGrid(n, hsz, hsz) || pickGrid(n);
+  else if (wantLogo) g = logoGrid(n);                                      // the logo block in the middle (size: auto or 1 / 4 / 9 / 16 photos)
+  else {                                                                     // no middle piece: balanced rows over the whole paper
+    let best = null;
+    for (let rows = 1; rows <= 40; rows++) { const per = Math.ceil(n / rows), sc = Math.abs(Math.log((per * PHOTO_AR / rows) / 1.5)) + 0.4 * (rows * per - n) / n; if (!best || sc < best.sc) best = { rows, per, sc }; }
+    g = { cols: best.per, rows: best.rows, bw: 0, bh: 0 };
+  }
+  setStatus("🎨 بجهّز الكولاج…");
+  let cw = Math.min(420, Math.floor(6500 / g.cols));
+  while ((g.cols + 0.7) * cw * (g.rows + 0.7) * Math.round(cw / PHOTO_AR) > 80e6) cw -= 10;
+  const ch = Math.round(cw / PHOTO_AR), m = Math.round(cw * 0.35);
+  const W = g.cols * cw + 2 * m, H = g.rows * ch + 2 * m;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d"), pal = palette();
+  drawPaper(x, W, H, rnd, pal);
+  const bx0 = Math.floor((g.cols - g.bw) / 2), by0 = Math.floor((g.rows - g.bh) / 2);
+  const inBlock = (col, r) => center && col >= bx0 && col < bx0 + g.bw && r >= by0 && r < by0 + g.bh;
+  const logoCard = (BW, BH) => {                               // the logo on a paper label, drawn around the current origin (optional ribbon via config)
+    const pd = Math.min(BW, BH) * 0.04;
+    x.rotate(-0.035);
+    x.shadowColor = "rgba(40,25,5,.4)"; x.shadowBlur = cw * 0.09; x.shadowOffsetY = cw * 0.035;
+    x.fillStyle = "#fffdf8"; x.fillRect(-BW / 2 + pd, -BH / 2 + pd, BW - 2 * pd, BH - 2 * pd);
+    x.shadowColor = "transparent";
+    const rb = CONFIG.collageRibbon || null, fs = frameInfo?.src;          // optional: [x, y, w, h] (fractions of the frame image) of a ribbon to show under the logo
+    let rw = BW - pd * 5, rh;
+    if (rb && fs) { rw = BW * 0.96; rh = rw * (rb[3] * fs.naturalHeight) / (rb[2] * fs.naturalWidth); } else rh = CONFIG.collageTitle ? Math.min(BH * 0.14, cw * 0.42) : 0;
+    drawContain(x, logoC, -BW / 2 + pd * 3, -BH / 2 + pd * 3, BW - pd * 6, BH - pd * 6 - rh * 0.8);
+    x.save();
+    if (rb && fs) {
+      x.shadowColor = "rgba(40,25,5,.3)"; x.shadowBlur = cw * 0.04; x.shadowOffsetY = cw * 0.015; x.imageSmoothingQuality = "high";
+      x.drawImage(fs, rb[0] * fs.naturalWidth, rb[1] * fs.naturalHeight, rb[2] * fs.naturalWidth, rb[3] * fs.naturalHeight, -rw / 2, BH / 2 - pd * 1.2 - rh, rw, rh);
+    } else if (CONFIG.collageTitle) {
+      const ry = BH / 2 - pd * 2.2 - rh;
+      x.fillStyle = BRAND; x.fillRect(-BW / 2 + pd * 2.5, ry, BW - pd * 5, rh);
+      x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "middle"; x.font = `700 ${Math.round(rh * 0.5)}px system-ui, Tahoma, sans-serif`;
+      x.fillText(CONFIG.collageTitle, 0, ry + rh / 2, BW - pd * 8);
+    }
+    x.restore();
+    x.globalAlpha = 0.85; x.fillStyle = pal[2]; x.translate(0, -BH / 2 + pd); x.rotate(0.05); x.fillRect(-BW * 0.16, -cw * 0.05, BW * 0.32, cw * 0.1);
+  };
+  const cells = [];
+  for (let r = 0; r < g.rows; r++) for (let col = 0; col < g.cols; col++) if (!inBlock(col, r)) cells.push([col, r]);
+  const logoCell = null;
+  // fewer photos than cells: drop the extra cells from the end of the last row(s) and shift what is left to the middle, so a short row never hugs one side
+  let extra = cells.length - n; const shift = new Map();
+  for (let r = g.rows - 1; r >= 0 && extra > 0; r--) {
+    const rowCells = cells.filter(c => c[1] === r); if (rowCells.length < g.cols) continue;       // rows that the middle block cuts keep their cells
+    const k = Math.min(extra, rowCells.length - 1); extra -= k;
+    const gone = rowCells.sort((a, b) => b[0] - a[0]).slice(0, k);
+    gone.forEach(c => cells.splice(cells.indexOf(c), 1));
+    rowCells.slice(k).forEach(c => shift.set(c, k / 2));
+  }
+  const order = [...Array(Math.min(n, cells.length)).keys()];
+  for (let i = order.length - 1; i > 0; i--) { const j = (rnd() * (i + 1)) | 0; [order[i], order[j]] = [order[j], order[i]]; }
+  for (const i of order) {                                     // shuffled order so the prints overlap differently each time
+    const [col, r] = cells[i], img = await loadImg(list[i].url), kk = R(kr[0], kr[1]);
+    x.save(); x.translate(m + (g.cols - 1 - col + 0.5 - (shift.get(cells[i]) || 0)) * cw + R(-jit, jit) * cw, m + (r + 0.5) * ch + R(-jit * 0.7, jit * 0.7) * ch); x.rotate(R(-tilt, tilt));
+    drawPrint(x, img, cw * kk, ch * kk, cw, rnd, pal, rnd() < 0.75); x.restore();
+  }
+  if (logoCell) {
+    const [col, r] = logoCell; x.save(); x.translate(m + (g.cols - 1 - col + 0.5) * cw + R(-jit, jit) * cw, m + (r + 0.5) * ch); x.rotate(R(-tilt, tilt)); logoCard(cw * 1.05, ch * 1.05); x.restore();
+  }
+  if (center) {
+    const X = m + (g.cols - bx0 - g.bw) * cw, Y = m + by0 * ch, BW = g.bw * cw, BH = g.bh * ch;
+    x.save(); x.translate(X + BW / 2, Y + BH / 2);
+    if (heroIdx >= 0) {                                        // the featured photo, as big as the block allows
+      const img = await loadImg(cp()[heroIdx].url), f = Math.min(BW / cw, BH / ch) * 0.98 * cw / cw;
+      x.rotate(-0.03); drawPrint(x, img, f * cw, f * ch, cw * 1.6, rnd, pal, true);
+    } else logoCard(BW, BH);
+    x.restore();
+  }
+  await showCollage(c, cp().length, name);
+  if (hero && !heroMode) setStatus("⭐ الصورة المميزة محتاجة 5 صور على الأقل — ده كولاج باللوجو");
+}
+// clothesline: rows of prints hanging from a rope with clothes-pegs
+async function makeLineCollage() {
+  const n = cp().length; if (!n) return;
+  const rnd = mkRnd(Date.now() & 0x7fffffff), R = (a, b) => a + (b - a) * rnd(), pal = palette();
+  let best = null;
+  for (let rows = 1; rows <= 12; rows++) { const per = Math.ceil(n / rows), sc = Math.abs(Math.log((per * PHOTO_AR / (rows * 1.14)) / 1.5)); if (!best || sc < best.sc) best = { rows, per, sc }; }
+  const { rows, per } = best;
+  setStatus("🧵 بجهّز الكولاج…");
+  let cw = Math.min(420, Math.floor(6500 / per));
+  while ((per + 0.5) * cw * (rows * 1.14 + 0.5) * Math.round(cw / PHOTO_AR) > 80e6) cw -= 10;
+  const ch = Math.round(cw / PHOTO_AR), rowH = Math.round(ch * 1.14), m = Math.round(cw * 0.3);
+  const W = per * cw + 2 * m, H = rows * rowH + 2 * m;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d");
+  drawPaper(x, W, H, rnd, pal);
+  let idx = 0;
+  for (let r = 0; r < rows; r++) {
+    const count = Math.floor((r + 1) * n / rows) - Math.floor(r * n / rows), y0 = m + r * rowH + cw * 0.12, sag = cw * 0.1;
+    const ropeY = X => y0 + 4 * sag * (X / W) * (1 - X / W);                  // a gently sagging rope across the whole row
+    x.save(); x.strokeStyle = "#8a6a4a"; x.lineWidth = Math.max(3, cw * 0.018); x.lineCap = "round"; x.shadowColor = "rgba(40,25,5,.3)"; x.shadowBlur = cw * 0.03; x.shadowOffsetY = cw * 0.02;
+    x.beginPath(); for (let X = 0; X <= W; X += W / 40) x.lineTo(X, ropeY(X)); x.stroke(); x.restore();
+    const off = (per - count) / 2 * cw;
+    for (let k = 0; k < count; k++) {
+      const img = await loadImg(cp()[idx++].url), cx = m + off + (count - 1 - k + 0.5) * cw, w = cw * 0.9, h = ch * 0.9;
+      x.save(); x.translate(cx, ropeY(cx) + cw * 0.02); x.rotate(R(-0.05, 0.05));
+      x.translate(0, h / 2 + cw * 0.01);
+      drawPrint(x, img, w, h, cw, rnd, pal, false);
+      x.translate(0, -h / 2 - cw * 0.03);                                       // the peg
+      const pw = cw * 0.07, ph = cw * 0.2;
+      x.shadowColor = "rgba(40,25,5,.35)"; x.shadowBlur = cw * 0.02; x.shadowOffsetY = cw * 0.01;
+      x.fillStyle = pal[(rnd() * pal.length) | 0]; x.beginPath(); x.roundRect(-pw / 2, -ph / 2, pw, ph, pw * 0.25); x.fill();
+      x.shadowColor = "transparent"; x.fillStyle = "rgba(0,0,0,.25)"; x.fillRect(-pw * 0.04, -ph / 2 + ph * 0.12, pw * 0.08, ph * 0.7);
+      x.restore();
+    }
+  }
+  await showCollage(c, n, "collage-line");
+}
+// every collage style, for the buttons in the collage window (and the 🎨 button on the board)
+const LAYOUTS = [
+  { id: "scrap", label: "🎨 سكرابوك", run: () => makeScrapCollage() },
+  { id: "wall",  label: "📌 حائط مرتب", run: () => makeScrapCollage({ tilt: 0.03, k: [0.98, 1.04], jit: 0.025, name: "collage-wall" }) },
+  { id: "hero",  label: "⭐ صورة مميزة", run: () => makeScrapCollage({ hero: true, name: "collage-hero" }) },
+  { id: "line",  label: "🧵 حبل صور", run: makeLineCollage },
+  { id: "logo",  label: "🧩 شبكة + لوجو", run: () => prefs.collageLogo === false ? makeTidyCollage() : makeCollage() },
+  { id: "rows",  label: "🖼️ صفوف", run: makeTidyCollage },
+];
+let curLayout = "scrap", heroPick = null;                    // heroPick = id of the photo chosen as the featured one
+async function runLayout(id) {
+  const L = LAYOUTS.find(l => l.id === id) || LAYOUTS[0]; curLayout = L.id;
+  const bar = document.querySelectorAll("#lbStyles button"); bar.forEach(b => b.disabled = true);
+  try { await L.run(); } catch (e) { console.error(e); setStatus("حصل خطأ في الكولاج"); }
+  bar.forEach(b => b.disabled = false);
+  markLayout();
+}
+function heroStrip() {                                       // choose the featured piece (the logo or one of the photos) and how many photos' space it takes
+  const box = $("heroPick"), on = curLayout === "hero" && cp().length >= 5;
+  box.style.display = on ? "flex" : "none"; $("lbOpts").style.visibility = curLayout === "hero" ? "hidden" : "";
+  if (!on) return;
+  const lg = !heroPick || heroPick === "logo" || cp().findIndex(p => p.id === heroPick) < 0, hs = [2, 3, 4].includes(prefs.heroSize) ? prefs.heroSize : 2;
+  box.innerHTML = `<span>الحجم:</span>` + [2, 3, 4].map(k => `<button data-z="${k}" class="${k === hs ? "on" : ""}">${k * k} صور</button>`).join("")
+    + `<span class="sep">المميّز:</span><button data-h="logo" class="${lg ? "on" : ""}">🏷️ اللوجو</button>` + cp().map(p => `<img src="${p.url}" data-h="${p.id}" class="${!lg && p.id === heroPick ? "on" : ""}">`).join("");
+}
+function markLayout() {
+  heroStrip(); document.querySelectorAll("#lbStyles [data-l]").forEach(b => b.classList.toggle("on", b.dataset.l === curLayout)); }
+$("lbStyles").innerHTML = LAYOUTS.map(l => `<button data-l="${l.id}">${l.label}</button>`).join("") + `<button data-l="again" title="ترتيب جديد بنفس الشكل">🔀 ترتيب جديد</button>`;
+$("lbOpts").innerHTML = `<label><input type="checkbox" id="optLogo"> 🏷️ لوجو في النص</label><span id="logoSz"></span>`;
+function logoSizeUi() {
+  const on = prefs.collageLogo !== false, z = [1, 2, 3, 4].includes(prefs.logoSize) ? prefs.logoSize : 0;
+  $("logoSz").style.display = on ? "inline-flex" : "none";
+  $("logoSz").innerHTML = `<b>الحجم:</b>` + [[0, "تلقائي"], [1, "1"], [2, "4"], [3, "9"], [4, "16"]].map(([k, t]) => `<button data-z="${k}" class="${k === z ? "on" : ""}">${t}</button>`).join("") + `<small>صور</small>`;
+}
+$("logoSz").onclick = e => { const b = e.target.closest("button"); if (!b) return; prefs.logoSize = +b.dataset.z; savePrefs(); logoSizeUi(); runLayout(curLayout); };
+logoSizeUi();
+$("optLogo").checked = prefs.collageLogo !== false;
+$("optLogo").onchange = () => { prefs.collageLogo = $("optLogo").checked; savePrefs(); logoSizeUi(); runLayout(curLayout); };
+$("heroPick").onclick = e => {
+  const z = e.target.closest("[data-z]"); if (z) { prefs.heroSize = +z.dataset.z; savePrefs(); runLayout("hero"); return; }
+  const h = e.target.closest("[data-h]"); if (!h) return; heroPick = h.dataset.h; runLayout("hero");
+};
+$("lbStyles").onclick = e => { const b = e.target.closest("button"); if (b) runLayout(b.dataset.l === "again" ? curLayout : b.dataset.l); };
+
+function setTest(n) {
+  testN = Math.max(0, Math.min(250, n | 0)); $("tN").value = testN || "";
+  runLayout(curLayout);
+}
+$("lbTest").innerHTML = `<span>🧪 صور تجريبية</span><button id="tMinus">−</button><input id="tN" type="number" min="0" max="250" placeholder="0" title="0 = صورك الحقيقية"><button id="tPlus">+</button><button id="tOff">صوري</button>`;
+$("tMinus").onclick = () => setTest(Math.max(0, (testN || photos.length) - 1));
+$("tPlus").onclick = () => setTest((testN || photos.length) + 1);
+$("tOff").onclick = () => setTest(0);
+$("tN").onchange = () => setTest(+$("tN").value || 0);
+$("testBtn").onclick = () => { const v = prompt("كام صورة تجريبية تجرّب بيها الأشكال؟ (1 – 250)", "12"); if (v === null) return; testN = Math.max(1, Math.min(250, parseInt(v, 10) || 12)); $("tN").value = testN; runLayout(curLayout); };
+$("collageBtn3").onclick = () => runLayout("scrap");
+$("collageBtn").onclick = () => runLayout("logo");
+$("collageBtn2").onclick = () => runLayout("rows");
 $("settingsBtn").onclick = () => $("settings").classList.toggle("open");
 function showTab(name) {
   document.querySelectorAll("#settings .tab").forEach(t => t.classList.toggle("on", t.dataset.tab === name));
