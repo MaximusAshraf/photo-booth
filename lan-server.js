@@ -4,7 +4,7 @@
 //   * serves the same files on https://<your-LAN-IP>:8443 (phones need https to use their camera)
 //   * relays WebRTC signaling so a phone can send its camera to the booth over the Wi-Fi
 // Run:  node lan-server.js
-const http = require("http"), https = require("https"), fs = require("fs"), path = require("path"), os = require("os");
+const http = require("http"), https = require("https"), fs = require("fs"), path = require("path"), os = require("os"), crypto = require("crypto");
 const { execFileSync } = require("child_process");
 
 const ROOT = __dirname;
@@ -75,6 +75,33 @@ function handleSignal(req, res, room, role) {
     return;
   }
   res.writeHead(405); res.end();
+}
+
+// ---------- photos taken with the phone's own camera app (portrait mode etc.) ----------
+// POST /snap/<room>        a JPEG from the phone page -> kept in memory for a minute, the booth gets told {type:"snap", id}
+// GET  /snap/<room>/<id>   the booth picks it up (and it is deleted)
+const snaps = new Map();                                              // id -> { room, buf, t }
+setInterval(() => { for (const [id, v] of snaps) if (Date.now() - v.t > 120e3) snaps.delete(id); }, 30e3);
+function handleSnap(req, res, room, id) {
+  if (!/^[a-z0-9]{4,40}$/.test(room)) return deny(res, 400, "bad room");
+  if (req.method === "POST" && !id) {
+    if (snaps.size >= 30) return deny(res, 429, "busy");
+    return readBody(req, 25e6, buf => {
+      if (!isJpeg(buf)) return deny(res, 400, "not a jpeg");
+      const sid = crypto.randomBytes(8).toString("hex");
+      snaps.set(sid, { room, buf, t: Date.now() });
+      const r = getRoom(room);
+      deliver(r, "booth", { type: "snap", id: sid });
+      json(res, { delivered: !!r.booth });
+    });
+  }
+  if (req.method === "GET" && /^[a-f0-9]{16}$/.test(id || "")) {
+    const v = snaps.get(id);
+    if (!v || v.room !== room) return deny(res, 404, "gone");
+    snaps.delete(id);
+    res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "no-store" }); return res.end(v.buf);
+  }
+  deny(res, 405, "no");
 }
 
 // ---------- photo sharing: each photo gets a long random link (that link IS the password) ----------
@@ -204,6 +231,7 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
 function handler(req, res) {
   const url = new URL(req.url, "http://x");
   const parts = url.pathname.split("/").filter(Boolean);
+  if (parts[0] === "snap" && (parts.length === 2 || parts.length === 3)) return handleSnap(req, res, parts[1], parts[2]);
   if (parts[0] === "sig" && parts.length === 3) return handleSignal(req, res, parts[1], parts[2]);
   if (parts[0] === "photo" && (parts.length === 2 || parts.length === 3)) {
     if (TOKEN_RE.test(parts[1]) && (parts.length === 2 || parts[2] === "thumb" || parts[2] === "faces")) return handlePhoto(req, res, parts[1], parts[2]);

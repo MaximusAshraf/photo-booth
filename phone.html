@@ -7,63 +7,124 @@
 <script src="vendor/qrcode.js"></script>
 <script>window.qrcode || document.write('<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"><\/script>')</script>
 <style>
-  :root { --acc:#0b4a8a; --bg:#f2f6fb; --ok:#16a34a; --bad:#dc2626; }
-  * { box-sizing:border-box; }
+  :root { --acc:#0b4a8a; --bg:#f2f6fb; --ok:#16a34a; --bad:#dc2626; --card:#fff; --line:#d7e3f1; --mut:#52688a; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   body { margin:0; background:var(--bg); color:#0f2745; font-family:-apple-system,"SF Arabic",system-ui,sans-serif; min-height:100vh; display:flex; justify-content:center; }
-  main { width:100%; max-width:480px; padding:16px 16px calc(24px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:14px; }
-  h1 { font-size:20px; margin:6px 0 0; color:var(--acc); }
-  .stage { position:relative; width:100%; aspect-ratio:3/4; max-height:60vh; background:#0b1b2e; border-radius:16px; overflow:hidden; }
-  video { width:100%; height:100%; object-fit:cover; }
-  .hint-over { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#9db4cf; font-size:15px; text-align:center; padding:20px; }
-  #st { padding:10px 14px; border-radius:12px; background:#fff; border:1px solid #d7e3f1; font-size:15px; text-align:center; }
+  main { width:100%; max-width:480px; padding:14px 16px calc(24px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:12px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  h1 { font-size:19px; margin:0; color:var(--acc); }
+  #st { padding:10px 14px; border-radius:12px; background:var(--card); border:1px solid var(--line); font-size:14.5px; text-align:center; line-height:1.6; }
   #st.ok { background:#e8f7ee; border-color:#b8e6c9; color:#14532d; }
   #st.bad { background:#fdecec; border-color:#f5c2c2; color:#7f1d1d; }
-  .row { display:flex; gap:10px; }
-  button { flex:1; border:0; border-radius:12px; padding:14px 12px; font-size:16px; font-weight:700; background:#dbe7f5; color:#0f2745; }
+  .tabs { display:flex; background:#e3ecf7; border-radius:14px; padding:4px; gap:4px; }
+  .tabs button { flex:1; border:0; border-radius:11px; padding:11px 8px; font-size:15px; font-weight:700; background:transparent; color:var(--mut); }
+  .tabs button.on { background:var(--card); color:var(--acc); box-shadow:0 1px 4px #0b4a8a22; }
+  .panel { display:none; flex-direction:column; gap:12px; }
+  .panel.on { display:flex; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; display:flex; flex-direction:column; gap:10px; }
+  button { border:0; border-radius:14px; padding:14px 12px; font-size:16px; font-weight:700; background:#dbe7f5; color:#0f2745; }
   button.primary { background:var(--acc); color:#fff; }
+  button.big { width:100%; padding:20px 14px; font-size:19px; border-radius:18px; }
   button:disabled { opacity:.45; }
-  p.hint { margin:0; font-size:13px; line-height:1.7; color:#52688a; }
-  #shoot { width:100%; flex:none; font-size:22px; padding:18px; border-radius:16px; background:#16a34a; color:#fff; }
-  #shoot:active { transform:scale(.98); }
+  button:active:not(:disabled) { transform:scale(.98); }
+  .row { display:flex; gap:10px; } .row > button { flex:1; }
+  .hint { margin:0; font-size:12.5px; line-height:1.8; color:var(--mut); }
+  details summary { font-size:13px; color:var(--mut); cursor:pointer; }
+  details p { margin:8px 0 0; }
+  /* sent photos */
+  #sentHead { display:flex; justify-content:space-between; align-items:center; font-size:14px; color:var(--mut); }
+  #sent { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+  #sent .it { position:relative; aspect-ratio:3/4; border-radius:10px; overflow:hidden; background:#cfdcec; }
+  #sent img { width:100%; height:100%; object-fit:cover; }
+  #sent .b { position:absolute; inset:auto 4px 4px auto; width:22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:12px; color:#fff; background:#0b4a8aD0; }
+  #sent .it.ok .b { background:var(--ok); } #sent .it.bad .b { background:var(--bad); }
+  #sent .it.bad { outline:2px solid var(--bad); }
+  /* live */
+  .stage { position:relative; width:100%; aspect-ratio:3/4; max-height:56vh; background:#0b1b2e; border-radius:16px; overflow:hidden; }
+  video { width:100%; height:100%; object-fit:cover; }
+  .hint-over { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#9db4cf; font-size:15px; text-align:center; padding:20px; }
+  #shoot { width:100%; font-size:22px; padding:18px; border-radius:18px; background:var(--ok); color:#fff; }
   #cnt { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:140px; font-weight:800; color:#fff; text-shadow:0 4px 24px #000a; pointer-events:none; }
-  #flash { position:absolute; inset:0; background:#fff; opacity:0; pointer-events:none; transition:opacity .4s; }
-  #ans { display:none; background:#fff; border:2px solid var(--acc); border-radius:16px; padding:14px; text-align:center; }
+  #flash { position:fixed; inset:0; background:#fff; opacity:0; pointer-events:none; transition:opacity .4s; z-index:9; }
+  #dims { text-align:center; font-size:12.5px; color:var(--mut); }
+  #ans { display:none; background:var(--card); border:2px solid var(--acc); border-radius:16px; padding:14px; text-align:center; }
   #ans.show { display:block; }
   #ansQR svg { width:100%; max-width:380px; height:auto; background:#fff; }
   #ans b { color:var(--acc); }
-  #ans textarea { width:100%; height:54px; font-size:11px; direction:ltr; border:1px solid #d7e3f1; border-radius:8px; margin-top:8px; }
+  #ans textarea { width:100%; height:54px; font-size:11px; direction:ltr; border:1px solid var(--line); border-radius:8px; margin-top:8px; }
+
+  /* compact, use the whole screen */
+  main { padding:10px 12px calc(14px + env(safe-area-inset-bottom)); gap:10px; min-height:100dvh; }
+  #st { padding:8px 12px; font-size:14px; }
+  .tabs button { padding:10px 6px; font-size:15px; }
+  #pLive.on { flex:1; gap:10px; }
+  .stage { max-height:none; width:100%; flex:1; min-height:240px; aspect-ratio:auto; }
+  .stage video { position:absolute; inset:0; }
+  #stageBox { position:relative; flex:1; display:flex; justify-content:center; min-height:0; }
+  #stageBox .stage { width:auto; height:100%; max-width:100%; aspect-ratio:3/4; flex:none; }
+  #go.bigstart { font-size:20px; padding:16px 28px; border-radius:16px; }
+  #ctrl { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  #ctrl .side { flex:0 0 64px; height:64px; padding:0; font-size:26px; border-radius:50%; }
+  #shoot { flex:1; width:auto; height:72px; font-size:21px; padding:0 10px; border-radius:36px; }
+  #zoomRow { padding:8px 12px; flex-direction:row; align-items:center; gap:10px; }
+  #zoomRow label { white-space:nowrap; }
+  #zoomRow input { flex:1; }
+  #dims { margin:-4px 0 0; }
 </style>
 </head>
 <body>
 <main>
-  <h1>📱 كاميرا للـ Photo Booth</h1>
-  <div class="stage">
-    <video id="pv" playsinline muted autoplay></video>
-    <div class="hint-over" id="over">اضغط "ابدأ" وسمّح بالكاميرا</div>
-    <div id="cnt"></div>
-    <div id="flash"></div>
+  <div class="tabs" id="tabs" style="display:none">
+    <button data-tab="live" class="on">🎥 بث مباشر</button>
+    <button data-tab="native">📷 تصوير بالموبايل</button>
   </div>
   <div id="st">جاهز</div>
-  <div id="dims" style="text-align:center;font-size:13px;color:#52688a;margin-top:-6px"></div>
-  <div id="zoomRow" style="display:none">
-    <label for="zoom" style="font-size:14px;color:#52688a">🔍 الزوم <b id="zoomVal" style="color:#0b4a8a">1.0×</b></label>
-    <input id="zoom" type="range" style="width:100%">
-  </div>
-  <button id="shoot" disabled>📸 صوّر</button>
-  <div class="row">
-    <button id="go" class="primary">▶ ابدأ</button>
-    <button id="flip" disabled>🔄 اقلب الكاميرا</button>
-    <button id="lens" style="display:none">🔭 العدسة</button>
-  </div>
 
-  <div id="ans">
-    <div><b>وجّه الشاشة دي لكاميرا اللاب</b> (من حوالي 20-30 سم) لحد ما الـ booth يلقطها.</div>
-    <div id="ansQR"></div>
-    <details><summary style="font-size:12px;color:#52688a">الكود كنص</summary><textarea id="ansTxt" readonly></textarea></details>
-  </div>
+  <!-- 1) the phone's own camera app / gallery: best quality -->
+  <section class="panel" id="pNative">
+    <div class="card">
+      <button id="native" class="primary big">📷 افتح الكاميرا وصوّر</button>
+      <button id="gallery" class="big">🖼️ اختار من المعرض (واحدة أو أكتر)</button>
+      <input id="nativeFile" type="file" accept="image/*" capture="environment" hidden>
+      <input id="galleryFile" type="file" accept="image/*" multiple hidden>
+      <details>
+        <summary>💡 عايز Portrait كامل؟</summary>
+        <p class="hint">زرار "افتح الكاميرا" بيفتح كاميرا مبسّطة على أغلب الموبايلات (من غير Portrait). للجودة الكاملة: صوّر من تطبيق الكاميرا العادي بوضع Portrait، ارجع هنا واضغط "اختار من المعرض"، واختار الصور اللي عايزها مرة واحدة — بتروح للـ booth وتتحط في الإطار.</p>
+        <p class="hint">لو الموبايل بيدعم Split screen (شاشتين)، افتح الكاميرا فوق وصفحة الصور دي تحت: بتصوّر وتختار من غير ما تبدّل بين التطبيقات.</p>
+      </details>
+    </div>
+    <div class="card" id="sentCard" style="display:none">
+      <div id="sentHead"><span>الصور المبعوتة <b id="sentN">0</b></span><span id="sentTip">اضغط على الفاشلة لإعادة الإرسال</span></div>
+      <div id="sent"></div>
+    </div>
+  </section>
 
-  <p class="hint">سيب الشاشة شغّالة وحط الموبايل على ترايبود (والأفضل واقف بالطول)، ويفضّل يكون على الشاحن. الصورة بتروح مباشرة للـ Mac على نفس الـ Wi-Fi ومبتعدّيش على أي سيرفر.</p>
+  <!-- 2) live video from this phone, shutter from the phone or the booth -->
+  <section class="panel" id="pLive">
+    <div id="stageBox"><div class="stage">
+      <video id="pv" playsinline muted autoplay></video>
+      <div class="hint-over" id="over"><div><div id="overMsg" style="margin-bottom:14px">الكاميرا مقفولة</div><button id="go" class="primary bigstart">▶ ابدأ</button></div></div>
+      <div id="cnt"></div>
+    </div></div>
+    <div id="dims"></div>
+    <div id="zoomRow" class="card" style="display:none">
+      <label for="zoom" style="font-size:14px;color:var(--mut)">🔍 <b id="zoomVal" style="color:#0b4a8a">1.0×</b></label>
+      <input id="zoom" type="range">
+    </div>
+    <div id="ctrl">
+      <button id="flip" class="side" disabled title="اقلب الكاميرا">🔄</button>
+      <button id="shoot" disabled>📸 صوّر</button>
+      <button id="lens" class="side" style="display:none" title="العدسة">🔭</button>
+    </div>
+    <div id="ans">
+      <div><b>وجّه الشاشة دي لكاميرا اللاب</b> (من حوالي 20-30 سم) لحد ما الـ booth يلقطها.</div>
+      <div id="ansQR"></div>
+      <details><summary>الكود كنص</summary><textarea id="ansTxt" readonly></textarea></details>
+    </div>
+    <details><summary>💡 نصايح</summary><p class="hint">سيب الشاشة شغّالة وحط الموبايل على ترايبود (والأفضل واقف بالطول)، ويفضّل يكون على الشاحن. الصورة بتروح مباشرة للـ Mac على نفس الـ Wi-Fi ومبتعدّيش على أي سيرفر.</p></details>
+  </section>
 </main>
+<div id="flash"></div>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -102,6 +163,7 @@ function iceComplete(p, ms = 4000) {
 // 3:4 portrait: it matches the booth's frame window (so nothing gets cropped there) and it is the sensor's full-width 4:3 mode = the widest view
 let lensId = "";                                           // chosen back lens (wide / ultra-wide ...), "" = the browser's default for the facing side
 async function getStream() {
+  // 3:4 at 1080x1440 = the sensor's full-width mode (the widest view). Asking for more makes some phones switch to a cropped, zoomed-in sensor mode, so we do not.
   const base = { width: { ideal: 1080 }, height: { ideal: 1440 }, aspectRatio: { ideal: 3 / 4 }, frameRate: { ideal: 30 } };
   const video = lensId ? { ...base, deviceId: { exact: lensId } } : { ...base, facingMode: { ideal: facing } };
   try { return await navigator.mediaDevices.getUserMedia({ video, audio: false }); }
@@ -122,13 +184,8 @@ async function nextLens() {                                // cycle through the 
   try {
     const list = await backLenses(); if (list.length < 2) return;
     const cur = stream?.getVideoTracks()[0].getSettings().deviceId, i = list.findIndex(d => d.deviceId === cur);
-    lensId = list[(i + 1) % list.length].deviceId;
-    const old = stream; stream = await getStream(); noteFacing();
-    $("pv").srcObject = stream; reportCaps();
-    const sender = pc?.getSenders().find(x => x.track?.kind === "video");
-    if (sender) await sender.replaceTrack(stream.getVideoTracks()[0]);
-    old.getTracks().forEach(t => t.stop());
-    send({ type: "hello", facing });
+    const lensId0 = lensId; lensId = list[(i + 1) % list.length].deviceId;
+    const pl = lensId0; await swapStream(facing, pl);
     setSt("العدسة: " + (list.find(d => d.deviceId === lensId)?.label || "تانية"), "ok");
   } catch (e) { setSt("مقدرتش أغيّر العدسة: " + (e.message || e.name), "bad"); }
   $("lens").disabled = false;
@@ -166,6 +223,63 @@ function onBoothMsg(m) {
   else if (m.type === "shot") { $("cnt").textContent = ""; flash(); setSt("✓ اتصورت! 🎉", "ok"); buzz(); shootBusy(false); }
   else if (m.type === "busy") { setSt("⚠️ " + (m.why || "الـ booth مش جاهز"), "bad"); shootBusy(false); }
 }
+// ---- tabs: "تصوير بالموبايل" (needs the booth's server = room) and "بث مباشر" ----
+function showTab(t) {
+  if (!room || P2P) t = "live";                                          // without the server only the live camera exists
+  $("pNative").classList.toggle("on", t === "native"); $("pLive").classList.toggle("on", t === "live");
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+}
+$("tabs").style.display = room && !P2P ? "flex" : "none";
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+showTab("live");                                                         // the live camera is the main use; "تصوير بالموبايل" is one tap away
+
+// ---- the phone's own camera app / gallery (portrait mode, HDR ...). Photos go to the booth, which puts them in the frame ----
+const sendQ = []; let sending = false, sentCount = 0;
+async function prepPhoto(f) {                                          // upright + at most 3600 px on the long side (smaller upload)
+  try {
+    const bmp = await createImageBitmap(f, { imageOrientation: "from-image" }), k = Math.min(1, 3600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+    return await new Promise(r => c.toBlob(r, "image/jpeg", 0.93)) || f;
+  } catch { return f; }
+}
+function addThumb(blob) {
+  $("sentCard").style.display = "flex";
+  const d = document.createElement("div"); d.className = "it";
+  const img = new Image(); img.src = URL.createObjectURL(blob); img.onload = () => URL.revokeObjectURL(img.src);
+  const b = document.createElement("span"); b.className = "b"; b.textContent = "⏳";
+  d.append(img, b); $("sent").prepend(d);
+  while ($("sent").children.length > 12) $("sent").lastChild.remove();
+  return { d, b, blob };
+}
+function mark(it, state) { it.d.className = "it " + state; it.b.textContent = state === "ok" ? "✓" : state === "bad" ? "!" : "⏳"; }
+async function pumpQueue() {
+  if (sending) return; sending = true;
+  while (sendQ.length) {
+    const it = sendQ.shift(); mark(it, "");
+    try {
+      const r = await fetch(`/snap/${room}`, { method: "POST", body: it.blob });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const j = await r.json();
+      mark(it, "ok"); $("sentN").textContent = ++sentCount; flash(); buzz();
+      setSt(j.delivered ? "✓ الصورة وصلت للـ booth 🎉" : "✓ اتبعتت — افتح الـ booth (نافذة كاميرا الموبايل) تاخدها", j.delivered ? "ok" : "bad");
+    } catch (e) {
+      mark(it, "bad"); it.d.onclick = () => { it.d.onclick = null; sendQ.push(it); pumpQueue(); };
+      setSt("مقدرتش أبعت صورة: " + (e.message || e) + " — اضغط عليها لإعادة المحاولة", "bad");
+    }
+  }
+  sending = false;
+}
+$("native").onclick = () => $("nativeFile").click();
+$("gallery").onclick = () => $("galleryFile").click();
+$("nativeFile").onchange = $("galleryFile").onchange = async ev => {
+  const files = [...ev.target.files]; ev.target.value = "";
+  if (!files.length) return;
+  for (let i = 0; i < files.length; i++) {
+    setSt(files.length > 1 ? `بجهّز الصور… ${i + 1}/${files.length}` : "بجهّز الصورة…");
+    const blob = await prepPhoto(files[i]); sendQ.push(addThumb(blob)); pumpQueue();
+  }
+};
 $("shoot").onclick = () => { shootBusy(true); setSt("بعتّ طلب التصوير…"); send({ type: "shoot" }); setTimeout(() => shootBusy(false), 8000); };
 
 function onState(peer, live) {                                     // one place for the connection status text
@@ -275,22 +389,40 @@ async function offer() {
   setBitrate(peer);
 }
 
+// the phone was turned (or the camera switched): show the real picture size and tell the booth, which fixes mirror + crop by itself
+$("pv").addEventListener("resize", () => {
+  const w = $("pv").videoWidth, h = $("pv").videoHeight; if (!w) return;
+  $("dims").textContent = `${w}×${h}${w > h ? " — أفقي! لفّ الموبايل بالطول" : " — طولي ✓"}`;
+  send({ type: "hello", facing, landscape: w > h });
+});
+async function swapStream(prevFacing, prevLens) {                                // open the new camera AFTER releasing the old one (many Android phones cannot hold two cameras), then hand it to the live connection
+  const old = stream;
+  old?.getTracks().forEach(t => t.stop());
+  try { stream = await getStream(); }
+  catch (e) {
+    facing = prevFacing; lensId = prevLens;                  // could not open it: bring the old camera back so the picture does not freeze
+    stream = await getStream();
+    $("pv").srcObject = stream;
+    const s0 = pc?.getSenders().find(s => s.track?.kind === "video"); if (s0) await s0.replaceTrack(stream.getVideoTracks()[0]).catch(() => {});
+    throw e;
+  }
+  noteFacing();
+  $("pv").srcObject = stream; reportCaps();
+  const sender = pc?.getSenders().find(s => s.track?.kind === "video");
+  if (sender) await sender.replaceTrack(stream.getVideoTracks()[0]);
+  send({ type: "hello", facing }); refreshLensBtn();
+}
 async function flip() {
   $("flip").disabled = true;
-  const old = stream; facing = facing === "user" ? "environment" : "user"; lensId = "";
-  try {
-    stream = await getStream(); noteFacing();
-    $("pv").srcObject = stream; reportCaps();
-    const sender = pc?.getSenders().find(s => s.track?.kind === "video");
-    if (sender) await sender.replaceTrack(stream.getVideoTracks()[0]);
-    old.getTracks().forEach(t => t.stop());
-    send({ type: "hello", facing }); refreshLensBtn();
-  } catch (e) { stream = old; setSt("مقدرتش أقلب الكاميرا: " + (e.message || e.name), "bad"); }
+  const pf = facing, pl = lensId;
+  facing = facing === "user" ? "environment" : "user"; lensId = "";
+  try { await swapStream(pf, pl); }
+  catch (e) { setSt("مقدرتش أقلب الكاميرا: " + (e.message || e.name), "bad"); }
   $("flip").disabled = false;
 }
 
 $("go").onclick = start; $("flip").onclick = flip; $("lens").onclick = nextLens;
-if (P2P) $("over").textContent = 'اضغط "ابدأ" وسمّح بالكاميرا، وبعدين هيظهر QR وجّهه للاب';
+if (P2P) $("overMsg").textContent = "اضغط ابدأ وسمّح بالكاميرا، وبعدين هيظهر QR وجّهه للاب";
 </script>
 </body>
 </html>
