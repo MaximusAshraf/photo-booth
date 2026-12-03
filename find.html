@@ -113,6 +113,7 @@
   <div id="lb-note"></div>
   <div class="bar">
     <a id="lb-dl" class="btn primary" download="photo-booth.jpg">⬇️ تنزيل الصورة</a>
+    <button id="lb-share" hidden>📤 مشاركة</button>
     <button id="lb-toggle">📍 وريني مكاني</button>
     <button id="lb-close">إغلاق</button>
   </div>
@@ -209,6 +210,14 @@ function openPhoto(r) {
   im.src = `/photo/${r.id}`;
   $("lb-dl").href = `/photo/${r.id}`; $("lb-dl").download = "photo-booth-" + r.id.slice(0, 6) + ".jpg";
 }
+$("lb-share").hidden = !navigator.share;
+$("lb-share").onclick = async () => {                                  // system share sheet (AirDrop / Nearby Share / Bluetooth / apps)
+  try {
+    const blob = await (await fetch($("lb-dl").href)).blob(), file = new File([blob], $("lb-dl").download, { type: blob.type || "image/jpeg" });
+    if (navigator.canShare && !navigator.canShare({ files: [file] })) { $("lb-note").textContent = "المشاركة مش مدعومة هنا — استخدم تنزيل الصورة."; return; }
+    await navigator.share({ files: [file], title: "Photo Booth" });
+  } catch (e) { if (e.name !== "AbortError") $("lb-note").textContent = "المشاركة مش متاحة: " + e.message; }
+};
 $("lb-close").onclick = () => $("lb").classList.remove("on");
 $("lb").onclick = (e) => { if (e.target === $("lb")) $("lb").classList.remove("on"); };
 function showArrow() { const a = $("lb-arw"); a.classList.remove("go"); void a.offsetWidth; a.classList.add("go"); }
