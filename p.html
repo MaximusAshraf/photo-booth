@@ -13,11 +13,28 @@
   h1 { font-size:22px; margin:8px 0 0; color:var(--acc); }
   p { margin:0; line-height:1.8; color:#52688a; font-size:15px; }
   button, a.btn { border:0; border-radius:14px; padding:16px; font-size:18px; font-weight:700; background:var(--acc); color:#fff; text-decoration:none; display:block; }
+  a.btn.alt, button.alt { background:#e6eef8; color:#0f2745; }
+  .shr { display:grid; gap:10px; }
+  .shr .row { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
+  .shr .row button { padding:10px 16px; font-size:14.5px; border-radius:99px; }
+  #shrBox { display:none; justify-items:center; gap:8px; background:#e6eef8; border-radius:16px; padding:14px; }
+  #shrBox.on { display:grid; }
+  #shrQR { width:min(220px,70%); background:#fff; border-radius:12px; padding:6px; line-height:0; }
+  #shrQR svg { width:100%; height:auto; display:block; }
+  #shrUrl { direction:ltr; font-size:12.5px; color:#52688a; word-break:break-all; }
+  #shrBox small { color:#52688a; }
   button:disabled { opacity:.5; }
   #msg { min-height:24px; font-size:15px; }
   #msg.bad { color:#b91c1c; }
   #photo { display:none; flex-direction:column; gap:14px; }
   #photo img { width:100%; border-radius:12px; box-shadow:0 10px 30px #0b4a8a33; background:#fff; }
+
+  /* tap feedback: shows on touch-down, so it is felt even when the finger slides away and the tap is cancelled */
+  button, .btn, label.btn, .res { position:relative; overflow:hidden; -webkit-user-select:none; user-select:none; touch-action:manipulation; transition:transform .12s ease, filter .12s ease; }
+  button:active, .btn:active, .res:active, button.tap, .btn.tap, .res.tap { transform:scale(.955); filter:brightness(.93); }
+  .rip { position:absolute; border-radius:50%; pointer-events:none; background:rgba(255,255,255,.55); transform:scale(0); animation:rip .55s ease-out forwards; mix-blend-mode:normal; }
+  .alt .rip, .res .rip, button:not(.primary) .rip { background:rgba(11,74,138,.22); }
+  @keyframes rip { to { transform:scale(1); opacity:0; } }
 </style>
 </head>
 <body>
@@ -27,6 +44,14 @@
   <div id="photo">
     <img id="img" alt="صورتك">
     <a id="save" class="btn" download="photo-booth.jpg">⬇️ حفظ الصورة</a>
+    <a id="findMore" class="btn alt" href="/find.html">🔎 دوّر على باقي صورك</a>
+    <div class="shr">
+      <div class="row">
+        <button id="shrToggle" class="alt">📲 وزّع لينك البحث (QR)</button>
+        <button id="shrCopy" class="alt">🔗 انسخ اللينك</button>
+      </div>
+      <div id="shrBox"><div id="shrQR"></div><div id="shrUrl"></div><small>اللي جنبك يمسح الكود ويلاقي صوره بسيلفي</small></div>
+    </div>
     <p>لو الزرار مش بيحفظ: اضغط مطوّلًا على الصورة واختار <b>Save / حفظ</b>.<br>اللينك ده بيتقفل بعد شوية، فاحفظ صورتك دلوقتي.</p>
   </div>
 </main>
@@ -44,6 +69,34 @@ const setMsg = (t, bad) => { $("msg").textContent = t; $("msg").className = bad 
     $("img").src = url; $("save").href = url; $("photo").style.display = "flex"; setMsg("");
   } catch { setMsg("مفيش اتصال بالـ Wi-Fi بتاع الـ booth", true); }
 })();
+</script>
+<script src="/vendor/qrcode.js"></script>
+<script>
+// share the find-your-photo link: QR to show someone, copy, or the system share sheet
+(() => {
+  const g = id => document.getElementById(id), url = location.origin + "/find.html";
+  g("shrUrl").textContent = url;
+  g("shrToggle").onclick = () => {
+    const box = g("shrBox"); box.classList.toggle("on");
+    if (box.classList.contains("on") && !g("shrQR").firstChild) { try { const qr = qrcode(0, "M"); qr.addData(url); qr.make(); g("shrQR").innerHTML = qr.createSvgTag({ cellSize: 6, margin: 1, scalable: true }); } catch {} }
+  };
+  g("shrCopy").onclick = async () => {
+    try { await navigator.clipboard.writeText(url); }
+    catch { const t = document.createElement("textarea"); t.value = url; document.body.appendChild(t); t.select(); try { document.execCommand("copy"); } catch {} t.remove(); }
+    g("shrCopy").textContent = "✓ اتنسخ"; setTimeout(() => g("shrCopy").textContent = "🔗 انسخ اللينك", 1800);
+  };
+})();
+</script>
+<script>
+// ripple + press effect on touch/mouse down (not on click), so a cancelled tap still gives feedback
+document.addEventListener("pointerdown", e => {
+  const b = e.target.closest("button, .btn, .res"); if (!b || b.disabled) return;
+  const r = b.getBoundingClientRect(), d = Math.max(r.width, r.height) * 2, s = document.createElement("span");
+  s.className = "rip"; s.style.width = s.style.height = d + "px"; s.style.left = e.clientX - r.left - d / 2 + "px"; s.style.top = e.clientY - r.top - d / 2 + "px";
+  b.appendChild(s); b.classList.add("tap"); setTimeout(() => s.remove(), 600);
+  const off = () => { b.classList.remove("tap"); document.removeEventListener("pointerup", off); document.removeEventListener("pointercancel", off); };
+  document.addEventListener("pointerup", off); document.addEventListener("pointercancel", off);
+}, { passive: true });
 </script>
 </body>
 </html>

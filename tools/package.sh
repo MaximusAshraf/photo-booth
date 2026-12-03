@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds the standalone apps (nothing to install for the people who use them):
 #   dist/Photo-Booth-Mac-AppleSilicon.zip   dist/Photo-Booth-Mac-Intel.zip   dist/Photo-Booth-Windows.zip
-# Run on a Mac:  bash tools/package.sh [all|mac-arm|mac-intel|windows]
+# Run on a Mac:  bash tools/package.sh [all|mac-arm|windows|mac-intel]
 # Needs: curl, python3 + Pillow (for the icon), and internet (it downloads the official Node.js build and checks its SHA-256).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -110,7 +110,7 @@ case "${1:-all}" in
   mac-arm) build_mac arm ;;
   mac-intel) build_mac intel ;;
   windows) build_windows ;;
-  all) build_mac arm; build_mac intel; build_windows ;;
+  all) build_mac arm; build_windows ;;                       # Intel Macs are no longer released (ask for: mac-intel)
   *) echo "usage: $0 [all|mac-arm|mac-intel|windows]"; exit 1 ;;
 esac
 rm -rf "$WORK"

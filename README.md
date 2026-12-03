@@ -11,6 +11,8 @@ A browser photo booth controlled with hand gestures — no buttons needed.
 - **Add photos from this computer:** 📤 puts picked photos into the frame like a shot; 📥 adds finished cards as they are; or just drop files on the board
 - **Share** 📤 opens the system share sheet (AirDrop, Nearby Share, apps) where the browser supports it (https or localhost)
 - The phone page has a ⚡ button that shoots at once, without the 3-2-1
+- **Promo on the find page:** ⭐ on an enlarged photo adds it to a promo shown by the logos on `find.html` (4 animated styles, chosen in ⚙️). Nothing is picked = the page looks as before
+- The find page and the photo page have a QR / copy-link / share block to pass the find link on, and buttons give tap feedback even when the tap is cancelled
 - 👎 deleting by gesture can be turned off in ⚙️, and locks itself a minute after the last photo
 - Photos are kept in the browser (they survive a refresh) and can be copied automatically into a folder (Chrome/Edge)
 
@@ -31,7 +33,7 @@ Download from the [Releases](../../releases/latest) page and open it (the apps i
 | Computer | File | How to open |
 |---|---|---|
 | Mac (Apple chip: M1/M2/M3/M4) | `Photo-Booth-Mac-AppleSilicon.zip` | unzip, double-click **Photo Booth** |
-| Mac (Intel) | `Photo-Booth-Mac-Intel.zip` | unzip, double-click **Photo Booth** |
+
 | Windows | `Photo-Booth-Windows.zip` | unzip, double-click **Photo Booth.bat** |
 
 The first time, the system warns that the app is from an unknown developer (it is not code-signed): on Mac right-click the app → **Open** → Open (or System Settings → Privacy & Security → *Open Anyway*); on Windows *More info* → **Run anyway**. Then your browser opens the booth by itself. To stop it: quit the app from the Dock (Mac) or close the black window (Windows). Allow incoming connections if the firewall asks (needed for phones on the Wi-Fi).

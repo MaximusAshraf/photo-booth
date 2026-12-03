@@ -107,6 +107,7 @@ function handleSnap(req, res, room, id) {
 // ---------- photo sharing: each photo gets a long random link (that link IS the password) ----------
 // PUT/DELETE /photo/<token>[/thumb|/faces]   only from this Mac (the booth page)   -> store / remove a photo, its thumbnail, its face fingerprints
 // GET  /p/<token>                            the little page a phone opens
+// GET/PUT /api/promo                        the photos shown on the find page (PUT: booth only)
 // GET  /photo/<token>[/thumb]                the JPEG; guessing links is rate-limited per device
 // POST /api/find                             {d: selfie fingerprint} -> the photos that show that face (the selfie itself never reaches the server)
 const SHARE_DIR = path.join(DATA, "shared");
@@ -217,6 +218,23 @@ function handleFind(req, res) {
     json(res, { photos, faces, matches: out.slice(0, 60) });
   });
 }
+// ---- "promo": photos the booth picked to show on the find page (beside the logos, with an entrance animation) ----
+const PROMO_FILE = path.join(DATA, "promo.json"), PROMO_STYLES = ["beside", "strip", "stack", "pop"];
+let promo = { ids: [], style: "beside" };
+try { const p = JSON.parse(fs.readFileSync(PROMO_FILE, "utf8")); if (Array.isArray(p.ids)) promo = { ids: p.ids.filter(t => TOKEN_RE.test(t)).slice(0, 40), style: PROMO_STYLES.includes(p.style) ? p.style : "beside" }; } catch {}
+function handlePromo(req, res) {
+  if (req.method === "GET") {                                          // public: only the photos that still exist
+    return json(res, { style: promo.style, items: promo.ids.filter(t => { const m = shares.get(t); return m && Date.now() - m.t <= SHARE_MS; }) });
+  }
+  if (req.method !== "PUT") return deny(res, 405, "GET or PUT");
+  if (!isLocal(req.socket.remoteAddress)) return deny(res, 403, "booth only");
+  readBody(req, 8e3, buf => {
+    let b; try { b = JSON.parse(buf.toString()); } catch { return deny(res, 400, "bad json"); }
+    promo = { ids: [...new Set((Array.isArray(b.ids) ? b.ids : []).filter(t => TOKEN_RE.test(t)))].slice(0, 40), style: PROMO_STYLES.includes(b.style) ? b.style : promo.style };
+    try { fs.writeFileSync(PROMO_FILE, JSON.stringify(promo)); } catch {}
+    json(res, { ok: true, count: promo.ids.length, style: promo.style });
+  });
+}
 function handleStats(req, res) {                                       // booth only: how many photos are searchable
   if (!isLocal(req.socket.remoteAddress)) return deny(res, 403, "booth only");
   let photos = 0, indexed = 0, faces = 0; const tokens = [];
@@ -239,6 +257,7 @@ function handler(req, res) {
   }
   if (url.pathname === "/api/find") return handleFind(req, res);
   if (url.pathname === "/api/stats") return handleStats(req, res);
+  if (url.pathname === "/api/promo") return handlePromo(req, res);
   if (parts[0] === "p" && TOKEN_RE.test(parts[1] || "") && parts.length === 2) { req.url = "/p.html"; return handler(req, res); }
   if (url.pathname === "/info") {
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
