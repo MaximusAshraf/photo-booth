@@ -200,9 +200,11 @@
       <h3>الإيماءات</h3>
       <ul class="cmds">
         <li><b>👌 OK</b><span>ثبّتها نص ثانية (الشريط أخضر) ← عدّاد 3-2-1 ثم تصوير</span></li>
-        <li><b>👎 إبهام لتحت</b><span>ثبّتها نص ثانية (الشريط أحمر) ← مسح آخر صورة</span></li>
+        <li><b>👎 إبهام لتحت</b><span>ثبّتها نص ثانية (الشريط أحمر) ← مسح آخر صورة (لو عدّت دقيقة على آخر صورة بيتقفل، وممكن تقفله خالص من تحت)</span></li>
       </ul>
       <label style="margin-top:10px"><input type="checkbox" id="gestOn" checked> تفعيل الإيماءات</label>
+      <label><input type="checkbox" id="gestDel" checked> 👎 المسح بالإيماءة</label>
+      <label><input type="checkbox" id="gestDelLock" checked> 👎 يتقفل بعد دقيقة من آخر صورة</label>
     </div>
     <div class="grp">
       <h3>الكيبورد</h3>
@@ -1119,7 +1121,7 @@ function loop() {
     } else { okSince = 0; }
 
     // Thumb down -> delete
-    if (lm && g === "Thumb_Down" && res.gestures[0][0].score > 0.6) {
+    if (lm && g === "Thumb_Down" && res.gestures[0][0].score > 0.6 && gestDelOk()) {
       delSince ||= now;
       const p = Math.min(1, (now - delSince) / HOLD_DEL_MS);
       $("bar").style.width = p * 100 + "%";
@@ -1207,6 +1209,10 @@ async function importFiles(files, framed) {
 
 let sel = -1, justAdded = -1;   // sel = photo opened in the lightbox
 const pending = new Set();
+function gestDelOk() {                                     // 👎 only when enabled, and (if asked) only within a minute of the last photo
+  if (prefs.gestDel === false || !photos.length) return false;
+  return prefs.gestDelLock === false || Date.now() - photos[photos.length - 1].ts <= 60000;
+}
 function deleteLast() { deletePhoto(photos.length - 1); }   // used by the gestures
 function deletePhoto(i) {
   if (i < 0 || i >= photos.length) { setStatus("مفيش صور تتمسح"); return; }
@@ -1747,6 +1753,9 @@ $("shareBtn").onclick = async () => {                                   // syste
 $("dl").onclick = () => { if (!lbUrl) return; const a = document.createElement("a"); a.href = lbUrl; a.download = lbName; a.click(); };
 $("delSel").onclick = () => { deletePhoto(sel); closeLB(); };
 $("clearAll").onclick = () => { if (photos.length && confirm(`مسح كل الصور (${photos.length})؟`)) { photos.forEach(p => { URL.revokeObjectURL(p.url); dropShare(p); }); photos.length = 0; sel = -1; dbClear(); render(); setStatus("🗑️ اتمسحوا كلهم"); } };
+$("gestDel").checked = prefs.gestDel !== false; $("gestDelLock").checked = prefs.gestDelLock !== false;
+$("gestDel").onchange = () => { prefs.gestDel = $("gestDel").checked; savePrefs(); delSince = 0; setStatus(prefs.gestDel ? "المسح بالإيماءة شغّال 👎" : "المسح بالإيماءة اتقفل"); };
+$("gestDelLock").onchange = () => { prefs.gestDelLock = $("gestDelLock").checked; savePrefs(); };
 $("gestOn").onchange = () => { okSince = delSince = 0; $("bar").style.width = 0; setStatus($("gestOn").checked ? "الإيماءات شغّالة 👌" : "الإيماءات متوقفة — Enter أو الأزرار"); };
 $("manualShot").onclick = () => running && !counting && startCountdown();
 $("manualDel").onclick = deleteLast;

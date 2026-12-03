@@ -11,6 +11,7 @@ A browser photo booth controlled with hand gestures — no buttons needed.
 - **Add photos from this computer:** 📤 puts picked photos into the frame like a shot; 📥 adds finished cards as they are; or just drop files on the board
 - **Share** 📤 opens the system share sheet (AirDrop, Nearby Share, apps) where the browser supports it (https or localhost)
 - The phone page has a ⚡ button that shoots at once, without the 3-2-1
+- 👎 deleting by gesture can be turned off in ⚙️, and locks itself a minute after the last photo
 - Photos are kept in the browser (they survive a refresh) and can be copied automatically into a folder (Chrome/Edge)
 
 Hand tracking uses [MediaPipe](https://developers.google.com/mediapipe) from a CDN, so the first load needs internet.
