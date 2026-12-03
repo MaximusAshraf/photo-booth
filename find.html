@@ -54,6 +54,48 @@
   #lb .bar { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
   #lb .bar .btn, #lb .bar button { padding:11px 20px; font-size:15px; }
   #lb-note { color:#cdd5ea; font-size:13px; }
+
+  /* ---- promo: photos the booth picked, shown by the logos with an entrance animation ---- */
+  .pro-side { position:relative; width:86px; height:116px; flex:none; margin-inline-start:4px; }
+  .pro-card { position:absolute; inset:0; border-radius:10px; overflow:hidden; background:#fff; border:3px solid #fff; box-shadow:0 8px 20px rgba(11,74,138,.32); transform:rotate(var(--r,-4deg)); }
+  .pro-card img { width:100%; height:100%; object-fit:cover; display:block; }
+  .pro-card::after { content:""; position:absolute; inset:0; background:linear-gradient(115deg,transparent 35%,rgba(255,255,255,.55) 50%,transparent 65%); transform:translateX(-120%); animation:proShine 3.6s ease-in-out 1s infinite; }
+  @keyframes proShine { 0%,60% { transform:translateX(-120%); } 100% { transform:translateX(120%); } }
+  .pro-card.in { animation:proIn .95s cubic-bezier(.2,1.35,.4,1) both; }
+  .pro-card.out { animation:proOut .45s ease-in both; }
+  @keyframes proIn { from { opacity:0; transform:translateX(-80px) rotate(-16deg) scale(.6); } to { opacity:1; transform:rotate(var(--r,-4deg)); } }
+  @keyframes proOut { to { opacity:0; transform:translateX(60px) rotate(12deg) scale(.8); } }
+  .pro-side.solo .pro-card:not(.out) { animation:proIn .95s cubic-bezier(.2,1.35,.4,1) both, proFloat 3.5s ease-in-out 1s infinite; }
+  @keyframes proFloat { 50% { transform:translateY(-5px) rotate(calc(var(--r,-4deg) + 2deg)); } }
+  .pro-strip { overflow:hidden; border-radius:14px; background:var(--soft); padding:8px 0; direction:ltr; animation:proFade .8s ease both; }
+  .pro-strip .trk { display:flex; gap:8px; width:max-content; animation:proMarq var(--dur,24s) linear infinite; }
+  .pro-strip .pro-card { position:relative; inset:auto; flex:none; width:62px; height:84px; border-width:2px; transform:rotate(var(--r)); }
+  @keyframes proMarq { to { transform:translateX(-50%); } }
+  @keyframes proFade { from { opacity:0; transform:translateY(-10px); } }
+  .pro-stack { position:relative; width:92px; height:124px; flex:none; margin-inline-start:6px; }
+  .pro-stack .pro-card { transition:transform .6s cubic-bezier(.3,1.2,.4,1), opacity .5s; }
+  .pro-pop { display:grid; place-items:center; padding:6px 0 14px; position:relative; height:290px; }
+  .pro-pop .pro-card { width:200px; height:266px; inset:auto; position:absolute; border-width:5px; border-radius:16px; }
+  .pro-pop .pro-card.in { animation:popIn 1s cubic-bezier(.2,1.5,.35,1) both; }
+  .pro-pop .pro-card.out { animation:popOut .5s ease-in both; }
+  @keyframes popIn { from { opacity:0; transform:scale(.2) rotate(-25deg) translateY(60px); } to { opacity:1; transform:rotate(var(--r,-3deg)); } }
+  @keyframes popOut { to { opacity:0; transform:scale(.7) rotate(14deg) translateY(-30px); } }
+
+  .shr { display:grid; gap:8px; }
+  .shr .row { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
+  .shr .row button { padding:10px 16px; font-size:14.5px; }
+  #shrBox { display:none; justify-items:center; gap:8px; background:var(--soft); border-radius:16px; padding:14px; animation:proFade .4s ease both; }
+  #shrBox.on { display:grid; }
+  #shrQR { width:min(220px,70%); background:#fff; border-radius:12px; padding:6px; line-height:0; }
+  #shrQR svg { width:100%; height:auto; display:block; }
+  #shrUrl { direction:ltr; font-size:12.5px; color:var(--muted); word-break:break-all; }
+
+  /* tap feedback: shows on touch-down, so it is felt even when the finger slides away and the tap is cancelled */
+  button, .btn, label.btn, .res { position:relative; overflow:hidden; -webkit-user-select:none; user-select:none; touch-action:manipulation; transition:transform .12s ease, filter .12s ease; }
+  button:active, .btn:active, .res:active, button.tap, .btn.tap, .res.tap { transform:scale(.955); filter:brightness(.93); }
+  .rip { position:absolute; border-radius:50%; pointer-events:none; background:rgba(255,255,255,.55); transform:scale(0); animation:rip .55s ease-out forwards; mix-blend-mode:normal; }
+  .alt .rip, .res .rip, button:not(.primary) .rip { background:rgba(11,74,138,.22); }
+  @keyframes rip { to { transform:scale(1); opacity:0; } }
 </style>
 </head>
 <body>
@@ -71,6 +113,14 @@
       <button id="btn-live" class="primary" hidden>📷 صوّر دلوقتي بالكاميرا</button>
       <label class="btn primary" for="f-cam" id="lbl-cam">📸 صوّر سيلفي</label>
       <label class="link" for="f-pick" style="cursor:pointer">أو اختار صورة من الجهاز</label>
+    </div>
+    <div class="shr">
+      <div class="row">
+        <button id="shrToggle">📲 وريه لحد (QR)</button>
+        <button id="shrCopy">🔗 انسخ اللينك</button>
+        <button id="shrSend" hidden>📤 شارك</button>
+      </div>
+      <div id="shrBox"><div id="shrQR"></div><div id="shrUrl"></div><small style="color:var(--muted)">اللي جنبك يمسح الكود ويفتح نفس الصفحة ويلاقي صوره</small></div>
     </div>
     <div class="dl" id="dl"><b id="dl-t">📥 بنجهّز البحث…</b><div class="dlbar"><i id="dl-bar"></i></div><small id="dl-s"></small></div>
     <div class="help">🔒 مقارنة وشك بتحصل على موبايلك، والسيلفي بتاعك <b>مبيترفعش</b> في أي مكان: بنبعت بس بصمة أرقام للاب اللي عليه الصور.</div>
@@ -254,6 +304,69 @@ $("cam-shot").onclick = async () => {
 };
 $("btn-again").onclick = () => show("p-intro");
 $("btn-wider").onclick = () => showResults(true).catch((e) => fail("حصلت مشكلة", e.message || String(e)));
+</script>
+<script>
+// ---- promo: the booth picks some photos; show them by the logos (nothing changes when none are picked) ----
+(async () => {
+  let conf; try { const r = await fetch("/api/promo", { cache: "no-store" }); if (!r.ok) return; conf = await r.json(); } catch { return; }
+  const items = (conf.items || []).slice(0, 40); if (!items.length) return;
+  const logos = document.querySelector("#p-intro .logos"); if (!logos) return;
+  const card = (t, r) => { const c = document.createElement("div"); c.className = "pro-card"; c.style.setProperty("--r", r + "deg");
+    const im = new Image(); im.alt = ""; im.decoding = "async"; im.src = `/photo/${t}/thumb`; im.onerror = () => { im.onerror = null; im.src = `/photo/${t}`; }; c.appendChild(im); return c; };
+  const rot = i => [-4, 3, -2, 5, -6][i % 5], style = conf.style || "beside";
+  const cycle = (host, ms) => {                                   // one card at a time: the new one springs in, the old one leaves
+    let i = 0, cur = null;
+    const show = () => { const c = card(items[i % items.length], rot(i)); c.classList.add("in"); host.appendChild(c);
+      if (cur) { const old = cur; old.classList.remove("in"); old.classList.add("out"); setTimeout(() => old.remove(), 480); } cur = c; i++; };
+    show(); if (items.length > 1) setInterval(show, ms); else host.classList.add("solo");
+  };
+  if (style === "strip") {
+    const box = document.createElement("div"); box.className = "pro-strip"; const trk = document.createElement("div"); trk.className = "trk";
+    for (let k = 0; k < 2; k++) items.forEach((t, i) => trk.appendChild(card(t, rot(i))));
+    trk.style.setProperty("--dur", Math.max(14, items.length * 3) + "s"); box.appendChild(trk); logos.after(box);
+  } else if (style === "stack") {
+    const host = document.createElement("div"); host.className = "pro-stack"; logos.appendChild(host);
+    let order = items.map((t, i) => ({ t, i, el: card(t, 0) })); order.forEach(o => host.appendChild(o.el));
+    const pose = [["rotate(-3deg)", 1, 3], ["translate(9px,-5px) rotate(6deg) scale(.96)", 1, 2], ["translate(-9px,-9px) rotate(-10deg) scale(.92)", 1, 1]];
+    const layout = () => order.forEach((o, k) => { const p = pose[k] || ["scale(.85)", 0, 0]; o.el.style.transform = p[0]; o.el.style.opacity = p[1]; o.el.style.zIndex = p[2]; });
+    layout();
+    if (order.length > 1) setInterval(() => { const top = order[0]; top.el.style.transform = "translateX(-95px) rotate(-22deg)"; top.el.style.opacity = 0;
+      setTimeout(() => { order.push(order.shift()); layout(); }, 420); }, 3400);
+  } else if (style === "pop") {
+    const host = document.createElement("div"); host.className = "pro-pop"; logos.before(host); cycle(host, 4200);
+  } else {
+    const host = document.createElement("div"); host.className = "pro-side"; logos.appendChild(host); cycle(host, 4200);
+  }
+})();
+</script>
+<script src="vendor/qrcode.js"></script>
+<script>
+// ---- share this page: QR to show someone, copy the link, or the system share sheet ----
+(() => {
+  const $ = id => document.getElementById(id), url = location.origin + "/find.html";
+  $("shrUrl").textContent = url;
+  $("shrToggle").onclick = () => {
+    const box = $("shrBox"); box.classList.toggle("on");
+    if (box.classList.contains("on") && !$("shrQR").firstChild) { try { const qr = qrcode(0, "M"); qr.addData(url); qr.make(); $("shrQR").innerHTML = qr.createSvgTag({ cellSize: 6, margin: 1, scalable: true }); } catch { $("shrQR").textContent = ""; } }
+  };
+  $("shrCopy").onclick = async () => {
+    try { await navigator.clipboard.writeText(url); }
+    catch { const t = document.createElement("textarea"); t.value = url; document.body.appendChild(t); t.select(); try { document.execCommand("copy"); } catch {} t.remove(); }
+    $("shrCopy").textContent = "✓ اتنسخ"; setTimeout(() => $("shrCopy").textContent = "🔗 انسخ اللينك", 1800);
+  };
+  if (window.isSecureContext && navigator.share) { $("shrSend").hidden = false; $("shrSend").onclick = () => navigator.share({ title: "لاقي صورك — Photo Booth", url }).catch(() => {}); }
+})();
+</script>
+<script>
+// ripple + press effect on touch/mouse down (not on click), so a cancelled tap still gives feedback
+document.addEventListener("pointerdown", e => {
+  const b = e.target.closest("button, .btn, .res"); if (!b || b.disabled) return;
+  const r = b.getBoundingClientRect(), d = Math.max(r.width, r.height) * 2, s = document.createElement("span");
+  s.className = "rip"; s.style.width = s.style.height = d + "px"; s.style.left = e.clientX - r.left - d / 2 + "px"; s.style.top = e.clientY - r.top - d / 2 + "px";
+  b.appendChild(s); b.classList.add("tap"); setTimeout(() => s.remove(), 600);
+  const off = () => { b.classList.remove("tap"); document.removeEventListener("pointerup", off); document.removeEventListener("pointercancel", off); };
+  document.addEventListener("pointerup", off); document.addEventListener("pointercancel", off);
+}, { passive: true });
 </script>
 </body>
 </html>

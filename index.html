@@ -48,6 +48,7 @@
   .th img { width:100%; display:block; border-radius:6px; }
   .th .x { position:absolute; top:6px; inset-inline-start:6px; width:24px; height:24px; padding:0; border-radius:50%; background:#000a; color:#fff; font-size:11px; line-height:24px; opacity:0; transition:opacity .15s; }
   .th:hover .x { opacity:1; }
+  .th .pb { position:absolute; bottom:6px; inset-inline-start:6px; background:#fff; border-radius:99px; padding:1px 6px; font-size:12px; box-shadow:0 2px 6px #0004; }
   .th.new { animation:drop .7s cubic-bezier(.2,.9,.3,1.15); }
   @keyframes drop { from { opacity:0; transform:translate(-120px,-30px) scale(1.35) rotate(-10deg); } }
   .gone { animation:gone .35s forwards; }
@@ -266,6 +267,12 @@
       <div class="hint" style="margin:0 0 10px">الصور بتتحفظ تلقائيًا في المتصفح وبترجع بعد الـ refresh.</div>
       <div class="row" style="margin:0"><button id="pickDir">📁 نسخة تلقائية في فولدر</button><span id="dirName" style="font-size:13px;color:var(--mut)"></span></div>
     </div>
+    <div class="grp" id="promoGrp" style="display:none">
+      <h3>📣 دعاية في صفحة لاقي صورك</h3>
+      <div class="hint" style="margin:0 0 8px">اختار صور (من زر ⭐ في الصورة المكبّرة) وتظهر فوق جنب اللوجوهات في صفحة لاقي صورك بأنيميشن. من غير ما تختار حاجة، الصفحة بتبان زي ما هي.</div>
+      <div class="row" style="margin:0 0 8px"><label>الشكل: <select id="promoStyle"><option value="beside">كارت جنب اللوجوهات</option><option value="stack">كروت متراصّة بتتبدّل</option><option value="strip">شريط متحرك</option><option value="pop">كارت كبير بيطلع</option></select></label></div>
+      <div class="row" style="margin:0"><span id="promoSt" style="font-size:13px;color:var(--mut)">—</span><button id="promoClear">مسح الدعاية</button></div>
+    </div>
     <div class="grp">
       <h3>🔎 البحث عن الصور بالسيلفي</h3>
       <div id="findOff" class="hint" style="margin:0">دي ميزة بتحتاج التطبيق / السيرفر المحلي: افتح الـ booth من <b>localhost</b> وهتظهر هنا.</div>
@@ -382,6 +389,7 @@
   <div id="heroPick"></div>
   <div class="row">
     <button id="dl" class="primary">تحميل</button>
+    <button id="promoBtn" hidden>⭐ ضيف للدعاية</button>
     <button id="shareBtn" title="مشاركة عبر AirDrop / بلوتوث / Nearby Share حسب المتاح" hidden>📤 مشاركة</button>
     <button id="delSel" class="danger">مسح</button>
     <button id="lbClose">إغلاق</button>
@@ -462,6 +470,7 @@ function rrect(x, X, Y, w, h, r) {
 }
 // ---- preferences (remembered in this browser): site colour from a logo, hide logos ----
 let prefs = { colorFrom: "config", hideLeft: false, hideRight: false, useFrame: true, camId: "", mirrorBy: {}, phoneZoom: null, fitBy: {}, outScale: "auto", collageLogo: true, heroSize: "2x2", collageAR: "auto" };
+const promoIds = new Set(); let promoStyle = "beside";            // photos picked for the find page (token ids)
 try { Object.assign(prefs, JSON.parse(localStorage.getItem("booth.prefs") || "{}")); } catch {}
 const savePrefs = () => { try { localStorage.setItem("booth.prefs", JSON.stringify(prefs)); } catch {} };
 
@@ -1232,9 +1241,9 @@ function render() {
   if (sel >= photos.length) sel = photos.length - 1;
   $("empty").style.display = photos.length ? "none" : "flex";
   $("clearAll").style.display = $("collageBtn3").style.display = photos.length ? "inline-block" : "none";
-  if (!photos.length) closeLB(); else if ($("lb").classList.contains("open") && lbMode === "photo") { lbUrl = photos[sel].url; $("latest").src = lbUrl; showShare(); }
+  if (!photos.length) closeLB(); else if ($("lb").classList.contains("open") && lbMode === "photo") { lbUrl = photos[sel].url; $("latest").src = lbUrl; showShare(); refreshPromoUi(); }
   $("board").innerHTML = photos.map((p, i) =>
-    `<div class="th${i === justAdded ? " new" : ""}" data-i="${i}" style="--r:${rot(i)}deg"><img src="${p.url}"><button class="x" data-x="${i}" title="مسح">✕</button></div>`).reverse().join("");
+    `<div class="th${i === justAdded ? " new" : ""}" data-i="${i}" style="--r:${rot(i)}deg"><img src="${p.url}">${promoIds.has(p.token) ? '<span class="pb" title="في الدعاية">⭐</span>' : ""}<button class="x" data-x="${i}" title="مسح">✕</button></div>`).reverse().join("");
   justAdded = -1;
 }
 
@@ -1289,6 +1298,28 @@ function queueIndex(p) {
   idxChain = idxChain.then(() => indexPhoto(p)).catch(e => console.warn("face index failed", e)).finally(() => { p.indexing = false; idxPending--; refreshFaceSt(); });
 }
 function indexAll() { if (!lan?.ip) return; photos.forEach(async p => { await ensureShare(p); queueIndex(p); }); }
+// ---- promo: the photos the admin picked to show on the find page ----
+async function loadPromo() {
+  try { const r = await fetch("/api/promo", { cache: "no-store" }); if (!r.ok) return; const j = await r.json(); promoIds.clear(); (j.items || []).forEach(t => promoIds.add(t)); promoStyle = j.style || "beside"; } catch {}
+  refreshPromoUi(); render();                                  // the ⭐ marks on the board come back after a refresh
+}
+async function savePromo() {
+  try { await fetch("/api/promo", { method: "PUT", body: JSON.stringify({ ids: [...promoIds], style: promoStyle }) }); } catch {}
+  refreshPromoUi(); render();
+}
+function refreshPromoUi() {
+  $("promoGrp").style.display = lan?.ip ? "" : "none";
+  $("promoStyle").value = promoStyle; $("promoSt").textContent = promoIds.size ? `⭐ ${promoIds.size} صورة في الدعاية` : "مفيش صور مختارة (الصفحة عادية)";
+  const p = photos[sel], show = !!lan?.ip && lbMode === "photo" && $("lb").classList.contains("open") && !!p;
+  $("promoBtn").hidden = !show; if (show) $("promoBtn").textContent = promoIds.has(p.token) ? "⭐ في الدعاية — شيلها" : "☆ ضيف للدعاية";
+}
+$("promoBtn").onclick = async () => {
+  const p = photos[sel]; if (!p) return;
+  await ensureShare(p); if (!await uploadShare(p)) { setStatus("⚠️ الصورة محتاجة تترفع على الـ Wi-Fi الأول"); return; }
+  promoIds.has(p.token) ? promoIds.delete(p.token) : promoIds.add(p.token); savePromo();
+};
+$("promoStyle").onchange = () => { promoStyle = $("promoStyle").value; savePromo(); };
+$("promoClear").onclick = () => { promoIds.clear(); savePromo(); };
 function refreshFindUi() {
   const on = !!lan?.ip; $("findOn").style.display = on ? "" : "none"; $("findOff").style.display = on ? "none" : "";
   if (!on) return;
@@ -1348,12 +1379,12 @@ function openLB() {
   if (sel < 0) return;
   lbMode = "photo"; lbUrl = photos[sel].url; lbName = `photo-${Date.now()}.jpg`;
   $("latest").src = lbUrl; $("delSel").style.display = ""; $("lb").classList.add("open");
-  showShare();
+  showShare(); refreshPromoUi();
 }
 function closeLB() {
   $("lb").classList.remove("open"); testN = 0; if ($("tN")) $("tN").value = "";
   if (lbMode === "collage" && lbUrl) { URL.revokeObjectURL(lbUrl); lbUrl = ""; }
-  lbMode = "photo";
+  lbMode = "photo"; refreshPromoUi();
 }
 $("board").onclick = e => {
   const x = e.target.closest("[data-x]"); if (x) { deletePhoto(+x.dataset.x); return; }
@@ -1790,7 +1821,7 @@ $("frameReset").onclick = async () => {
 applyVisibility();   // after everything above exists (calling it earlier hit a not-yet-initialized const)
 // ---- restore saved photos + folder on load ----
 initFrame();
-detectLan().then(() => { if (lan?.ip) connectPhoneSignal(); refreshFindUi(); indexAll(); });   // listen for a phone even before the dialog is opened
+detectLan().then(() => { if (lan?.ip) { connectPhoneSignal(); loadPromo(); } refreshFindUi(); indexAll(); });   // listen for a phone even before the dialog is opened
 $("pickDir").style.display = hasPicker ? "" : "none";
 $("pickDir").onclick = async () => {
   try {
