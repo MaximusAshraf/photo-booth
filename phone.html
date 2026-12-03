@@ -114,6 +114,7 @@
     <div id="ctrl">
       <button id="flip" class="side" disabled title="اقلب الكاميرا">🔄</button>
       <button id="shoot" disabled>📸 صوّر</button>
+      <button id="shootNow" class="side" disabled title="صوّر فوراً من غير عدّاد 3 ثواني">⚡</button>
       <button id="lens" class="side" style="display:none" title="العدسة">🔭</button>
     </div>
     <div id="ans">
@@ -201,7 +202,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // ---- messages from the booth (countdown, "photo taken", "busy") ----
 const buzz = () => { try { navigator.vibrate?.(120); } catch {} };
 function flash() { const f = $("flash"); f.style.transition = "none"; f.style.opacity = .85; requestAnimationFrame(() => { f.style.transition = "opacity .5s"; f.style.opacity = 0; }); }
-function shootBusy(b) { $("shoot").disabled = b || !ready; }
+function shootBusy(b) { $("shoot").disabled = $("shootNow").disabled = b || !ready; }
 // ---- camera zoom (Android Chrome exposes it; iPhone Safari does not) — the booth can drive it too ----
 function reportCaps() {
   const t = stream?.getVideoTracks()[0], c = t?.getCapabilities?.().zoom;
@@ -280,12 +281,13 @@ $("nativeFile").onchange = $("galleryFile").onchange = async ev => {
     const blob = await prepPhoto(files[i]); sendQ.push(addThumb(blob)); pumpQueue();
   }
 };
+$("shootNow").onclick = () => { shootBusy(true); setSt("⚡ بصوّر فوراً…"); send({ type: "shoot", instant: true }); setTimeout(() => shootBusy(false), 8000); };
 $("shoot").onclick = () => { shootBusy(true); setSt("بعتّ طلب التصوير…"); send({ type: "shoot" }); setTimeout(() => shootBusy(false), 8000); };
 
 function onState(peer, live) {                                     // one place for the connection status text
   if (!live()) return;
   const st = peer.connectionState;
-  ready = st === "connected"; $("shoot").disabled = !ready;
+  ready = st === "connected"; $("shoot").disabled = $("shootNow").disabled = !ready;
   if (st === "connected") { setSt("✓ متصل — دوس 📸 صوّر", "ok"); $("ans").classList.remove("show"); }
   else if (st === "failed") {
     if (P2P) setSt("الاتصال فشل — تأكد إن الاتنين على نفس الـ Wi-Fi، وامسح QR اللاب من الأول", "bad");

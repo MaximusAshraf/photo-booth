@@ -7,7 +7,10 @@ A browser photo booth controlled with hand gestures — no buttons needed.
 - 👎 **Thumbs down** (hold half a second) → delete the last photo
 - Every photo is a portrait card: your camera shows through a ready-made frame (`frame-default.png`) on a soft shadowed surface. Without a frame it falls back to the logos + a date/time ribbon
 - A photo board shows everything taken; click a photo to open or download it
-- **Collage** buttons build one big poster of all photos. Styles can be switched inside the collage window: scrapbook, tidy wall, one featured piece (the logo or any photo, sized as 4/9/16 photos), clothesline, logo grid, rows. The logo in the middle can be turned off or resized, and 🧪 *تجربة الأشكال* tries every style with any number of fake photos (up to 250)
+- **Collage** (🎨 on the board) builds one big poster of all photos, from a handful up to 500+. Styles are switched inside the collage window: scrapbook, tidy wall, one featured piece (the logo or any photo), clothesline (with the logo in the middle too), logo grid, rows. The logo in the middle can be turned off and sized (1 / 4 / 6 / 9 / 16 / 24 photos; the 6 and 24 sizes are square). The poster can be shaped for a Facebook post (4:5), square, wide (1.91:1) or a story (9:16)
+- **Add photos from this computer:** 📤 puts picked photos into the frame like a shot; 📥 adds finished cards as they are; or just drop files on the board
+- **Share** 📤 opens the system share sheet (AirDrop, Nearby Share, apps) where the browser supports it (https or localhost)
+- The phone page has a ⚡ button that shoots at once, without the 3-2-1
 - Photos are kept in the browser (they survive a refresh) and can be copied automatically into a folder (Chrome/Edge)
 
 Hand tracking uses [MediaPipe](https://developers.google.com/mediapipe) from a CDN, so the first load needs internet.
