@@ -63,6 +63,11 @@
   #stageBox { position:relative; flex:1; display:flex; justify-content:center; min-height:0; }
   #stageBox .stage { width:auto; height:100%; max-width:100%; aspect-ratio:3/4; flex:none; }
   #go.bigstart { font-size:20px; padding:16px 28px; border-radius:16px; }
+  #splitRow { display:flex; gap:6px; justify-content:center; flex-wrap:wrap; }
+  #splitRow .mb { border:1px solid #cdd5df; background:#fff; color:#334; border-radius:10px; padding:4px 7px; display:inline-flex; }
+  #splitRow .mb.on { border-color:var(--ok); background:#e3f6ea; color:#157a3c; }
+  #cdTog.on { background:var(--ok); color:#fff; }
+  #cdTog:not(.on) { opacity:.55; text-decoration:line-through; }
   #ctrl { display:flex; align-items:center; justify-content:space-between; gap:10px; }
   #ctrl .side { flex:0 0 64px; height:64px; padding:0; font-size:26px; border-radius:50%; }
   #shoot { flex:1; width:auto; height:72px; font-size:21px; padding:0 10px; border-radius:36px; }
@@ -111,10 +116,11 @@
       <label for="zoom" style="font-size:14px;color:var(--mut)">🔍 <b id="zoomVal" style="color:#0b4a8a">1.0×</b></label>
       <input id="zoom" type="range">
     </div>
+    <div id="splitRow"></div>
     <div id="ctrl">
       <button id="flip" class="side" disabled title="اقلب الكاميرا">🔄</button>
       <button id="shoot" disabled>📸 صوّر</button>
-      <button id="shootNow" class="side" disabled title="صوّر فوراً من غير عدّاد 3 ثواني">⚡</button>
+      <button id="cdTog" class="side on" disabled title="العد التنازلي: شغّال / مقفول">⏱</button>
       <button id="lens" class="side" style="display:none" title="العدسة">🔭</button>
     </div>
     <div id="ans">
@@ -202,7 +208,24 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // ---- messages from the booth (countdown, "photo taken", "busy") ----
 const buzz = () => { try { navigator.vibrate?.(120); } catch {} };
 function flash() { const f = $("flash"); f.style.transition = "none"; f.style.opacity = .85; requestAnimationFrame(() => { f.style.transition = "opacity .5s"; f.style.opacity = 0; }); }
-function shootBusy(b) { $("shoot").disabled = $("shootNow").disabled = b || !ready; }
+function shootBusy(b) { $("shoot").disabled = b || !ready; }
+// ---- split card + countdown toggle, kept in sync with the booth ----
+let cdOn = true, splitNow = "1";
+function cellsFor(k, x, y, w, h, G) {
+  const hh = (h - G) / 2, hw = (w - G) / 2;
+  if (k === "2") return [[x, y, w, hh], [x, y + hh + G, w, hh]];
+  if (k === "3s") { const t = (h - 2 * G) / 3; return [0, 1, 2].map(i => [x, y + i * (t + G), w, t]); }
+  if (k === "3t") return [[x, y, hw, hh], [x + hw + G, y, hw, hh], [x, y + hh + G, w, hh]];
+  if (k === "3b") return [[x, y, w, hh], [x, y + hh + G, hw, hh], [x + hw + G, y + hh + G, hw, hh]];
+  if (k === "4g") return [[x, y, hw, hh], [x + hw + G, y, hw, hh], [x, y + hh + G, hw, hh], [x + hw + G, y + hh + G, hw, hh]];
+  return [[x, y, w, h]];
+}
+const SPLIT_LIST = ["1", "2", "3s", "3t", "3b", "4g"];
+$("splitRow").innerHTML = SPLIT_LIST.map(k => `<button class="mb" data-k="${k}"><svg width="24" height="34" viewBox="0 0 24 34"><rect x="1" y="1" width="22" height="32" rx="3" fill="none" stroke="currentColor" opacity=".4"/>${cellsFor(k, 3, 3, 18, 28, 2).map(r => `<rect x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}" rx="1.2" fill="currentColor"/>`).join("")}</svg></button>`).join("");
+function paintMode() { document.querySelectorAll("#splitRow .mb").forEach(b => b.classList.toggle("on", b.dataset.k === splitNow)); $("cdTog").classList.toggle("on", cdOn); }
+$("splitRow").onclick = e => { const b = e.target.closest(".mb"); if (!b) return; splitNow = b.dataset.k; paintMode(); send({ type: "split", key: splitNow }); };
+$("cdTog").onclick = () => { cdOn = !cdOn; paintMode(); setSt(cdOn ? "⏱ العد التنازلي شغّال" : "⏱ التصوير فوري من غير عد", "ok"); send({ type: "countdown", on: cdOn }); };
+paintMode();
 // ---- camera zoom (Android Chrome exposes it; iPhone Safari does not) — the booth can drive it too ----
 function reportCaps() {
   const t = stream?.getVideoTracks()[0], c = t?.getCapabilities?.().zoom;
@@ -220,6 +243,7 @@ $("zoom").oninput = () => { setZoom($("zoom").value); };
 
 function onBoothMsg(m) {
   if (m.type === "zoom") { setZoom(m.value); return; }
+  if (m.type === "state") { splitNow = m.split || "1"; cdOn = m.count !== false; paintMode(); return; }
   if (m.type === "count") { $("cnt").textContent = m.n; setSt("📸 جاهز… " + m.n, "ok"); }
   else if (m.type === "shot") { $("cnt").textContent = ""; flash(); setSt("✓ اتصورت! 🎉", "ok"); buzz(); shootBusy(false); }
   else if (m.type === "busy") { setSt("⚠️ " + (m.why || "الـ booth مش جاهز"), "bad"); shootBusy(false); }
@@ -281,13 +305,12 @@ $("nativeFile").onchange = $("galleryFile").onchange = async ev => {
     const blob = await prepPhoto(files[i]); sendQ.push(addThumb(blob)); pumpQueue();
   }
 };
-$("shootNow").onclick = () => { shootBusy(true); setSt("⚡ بصوّر فوراً…"); send({ type: "shoot", instant: true }); setTimeout(() => shootBusy(false), 8000); };
-$("shoot").onclick = () => { shootBusy(true); setSt("بعتّ طلب التصوير…"); send({ type: "shoot" }); setTimeout(() => shootBusy(false), 8000); };
+$("shoot").onclick = () => { shootBusy(true); setSt(cdOn ? "بعتّ طلب التصوير…" : "⚡ بصوّر فوراً…"); send({ type: "shoot" }); setTimeout(() => shootBusy(false), 8000); };
 
 function onState(peer, live) {                                     // one place for the connection status text
   if (!live()) return;
   const st = peer.connectionState;
-  ready = st === "connected"; $("shoot").disabled = $("shootNow").disabled = !ready;
+  ready = st === "connected"; $("shoot").disabled = !ready; $("cdTog").disabled = !ready;
   if (st === "connected") { setSt("✓ متصل — دوس 📸 صوّر", "ok"); $("ans").classList.remove("show"); }
   else if (st === "failed") {
     if (P2P) setSt("الاتصال فشل — تأكد إن الاتنين على نفس الـ Wi-Fi، وامسح QR اللاب من الأول", "bad");
