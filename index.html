@@ -46,7 +46,7 @@
     background-color:var(--board); background-image:radial-gradient(var(--dot) 1.3px, transparent 1.3px); background-size:22px 22px; }
   .bhead { display:flex; align-items:center; justify-content:space-between; padding:14px 22px; background:color-mix(in srgb, var(--board) 93%, transparent); border-bottom:1px solid var(--line); }
   .bhead h2 { margin:0; font-size:17px; color:var(--acc); }
-  #board { flex:1; overflow:auto; padding:26px 24px; display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:26px; align-content:start; }
+  #board { flex:1; overflow:auto; padding:26px 24px; display:grid; grid-template-columns:repeat(var(--n,6), var(--cw,92px)); grid-auto-rows:var(--rh,138px); gap:13px; justify-content:center; align-content:start; grid-auto-flow:dense; }   /* half-size cells: a photo is 2x2 cells, the newest one 3x3 (1.5x) */
   #empty { position:absolute; inset:60px 0 0; display:flex; align-items:center; justify-content:center; color:var(--mut); font-size:17px; pointer-events:none; }
   .th { position:relative; cursor:pointer; transform:rotate(var(--r,0deg)); transition:transform .2s; }
   .th:hover { transform:rotate(0) scale(1.05); z-index:2; }
@@ -54,6 +54,9 @@
   .th .x { position:absolute; top:6px; inset-inline-start:6px; width:24px; height:24px; padding:0; border-radius:50%; background:#000a; color:#fff; font-size:11px; line-height:24px; opacity:0; transition:opacity .15s; }
   .th:hover .x { opacity:1; }
   .th .pb { position:absolute; bottom:6px; inset-inline-start:6px; background:#fff; border-radius:99px; padding:1px 6px; font-size:12px; box-shadow:0 2px 6px #0004; }
+  .th { grid-column:span var(--ts,2); grid-row:span var(--ts,2); }
+  .th img { height:100%; object-fit:cover; }
+  .th.last { grid-column:span var(--ls,4); grid-row:span var(--ls,4); }                          /* newest: 2 photos wide and 2 tall = the area of 4 photos */
   .th.new { animation:drop .7s cubic-bezier(.2,.9,.3,1.15); }
   @keyframes drop { from { opacity:0; transform:translate(-120px,-30px) scale(1.35) rotate(-10deg); } }
   .gone { animation:gone .35s forwards; }
@@ -187,7 +190,7 @@
       <label>الكاميرا: <select id="camSel"><option value="">الكاميرا الافتراضية</option></select></label>
       <label style="margin-top:8px"><input type="checkbox" id="mirror" checked> عكس الصورة (مراية)</label>
       <label style="margin-top:10px">جودة الصورة المحفوظة:
-        <select id="outScale"><option value="auto">تلقائي — أعلى جودة تدعمها الكاميرا</option><option value="2">دايمًا عالية — 2760×3960</option><option value="1">دايمًا عادية — 1380×1980</option></select></label>
+        <select id="outScale"><option value="auto">تلقائي — أعلى جودة تدعمها الكاميرا</option><option value="2">دايمًا عالية — 2536×3736</option><option value="1">دايمًا عادية — 1268×1868</option></select></label>
       <label style="margin-top:10px">🧩 تقسيم الكارت لعدة لقطات:
         <select id="splitSel"><option value="1">صورة واحدة</option><option value="2">٢ لقطة — فوق بعض</option><option value="3s">٣ لقطات — فوق بعض</option><option value="3t">٣ لقطات — الفوق مقسوم اتنين</option><option value="3b">٣ لقطات — التحت مقسوم اتنين</option><option value="4g">٤ لقطات — شبكة ٢×٢</option></select></label>
       <div class="hint">الكارت بيتصوّر لقطة ورا لقطة (٣-٢-١ لكل واحدة) وفي الآخر يتحفظ كارت واحد.</div>
@@ -1225,11 +1228,11 @@ function startCountdown(instant = false) {            // instant: no 3-2-1 (coun
 
 // the saved photo: the card lying on a soft warm surface with a light drop shadow
 function framePrint(card, framed, S = 1) {
-  const M = Math.round(90 * S), c = document.createElement("canvas"); c.width = card.width + 2 * M; c.height = card.height + 2 * M;
+  const M = Math.round(34 * S), c = document.createElement("canvas"); c.width = card.width + 2 * M; c.height = card.height + 2 * M;
   const x = c.getContext("2d"), [c0, c1] = backdrop();
   const g = x.createLinearGradient(0, 0, 0, c.height); g.addColorStop(0, c0); g.addColorStop(1, c1);
   x.fillStyle = g; x.fillRect(0, 0, c.width, c.height);
-  x.save(); x.shadowColor = "rgba(0,20,45,.32)"; x.shadowBlur = 55 * S; x.shadowOffsetY = 20 * S;
+  x.save(); x.shadowColor = "rgba(0,20,45,.32)"; x.shadowBlur = 28 * S; x.shadowOffsetY = 10 * S;
   if (framed) x.drawImage(card, M, M);                                   // the shadow follows the frame's own outline
   else { x.fillStyle = "#fff"; rrect(x, M, M, card.width, card.height, 26 * S); x.fill(); }
   x.restore();
@@ -1261,7 +1264,7 @@ async function captureShot() {                                         // one ce
 }
 async function capture() {
   if (multiOn()) return captureShot();
-  const S = autoScale();                                              // saved size 1380x1980 x S
+  const S = autoScale();                                              // saved size 1268x1868 x S
   const c = document.createElement("canvas"); c.width = W * S; c.height = H * S;
   renderCard(c.getContext("2d"), S, false);
   const blob = await new Promise(r => framePrint(c, prefs.useFrame && frameState === "ok", S).toBlob(r, "image/jpeg", 0.92));
@@ -1318,6 +1321,15 @@ function deletePhoto(i) {
   setStatus("🗑️ اتمسحت");
 }
 
+function fitBoard() {                                   // columns that exactly fill the board's width, rows tall enough for a card's shape (no gaps at the side, no cropping)
+  const b = $("board"), G = 13, W0 = b.clientWidth - 48; if (W0 <= 0) return;
+  let n = Math.max(1, Math.floor((W0 + G) / (92 + G))); if (n > 4 && n % 2) n++;      // an even number of columns: no half-tile strip left beside the big photo (the photos get a little smaller)
+  const cw = (W0 - G * (n - 1)) / n;
+  const tileW = 2 * cw + G, tileH = tileW * 1868 / 1268, rh = (tileH - G) / 2;
+  b.style.setProperty("--n", n); b.style.setProperty("--cw", cw + "px"); b.style.setProperty("--rh", rh + "px");
+  b.style.setProperty("--ts", Math.min(2, n)); b.style.setProperty("--ls", Math.min(4, n));
+}
+new ResizeObserver(fitBoard).observe($("board")); fitBoard();
 const rot = i => (((i * 37) % 7) - 3) * 0.6;   // tiny pinned-on-the-wall tilt
 function render() {
   $("n").textContent = photos.length;
@@ -1326,7 +1338,7 @@ function render() {
   $("clearAll").style.display = $("collageBtn3").style.display = photos.length ? "inline-block" : "none";
   if (!photos.length) closeLB(); else if ($("lb").classList.contains("open") && lbMode === "photo") { lbUrl = photos[sel].url; $("latest").src = lbUrl; showShare(); refreshPromoUi(); }
   $("board").innerHTML = photos.map((p, i) =>
-    `<div class="th${i === justAdded ? " new" : ""}" data-i="${i}" style="--r:${rot(i)}deg"><img src="${p.url}">${promoIds.has(p.token) ? '<span class="pb" title="في الدعاية">⭐</span>' : ""}<button class="x" data-x="${i}" title="مسح">✕</button></div>`).reverse().join("");
+    `<div class="th${i === justAdded ? " new" : ""}${i === photos.length - 1 ? " last" : ""}" data-i="${i}" style="--r:${rot(i)}deg"><img src="${p.url}">${promoIds.has(p.token) ? '<span class="pb" title="في الدعاية">⭐</span>' : ""}<button class="x" data-x="${i}" title="مسح">✕</button></div>`).reverse().join("");
   justAdded = -1;
 }
 
@@ -1498,7 +1510,7 @@ const cp = () => {                                           // the photos the c
 };
 const AR_OPTS = [["auto", "تلقائي"], ["4:5", "📘 فيسبوك 4:5"], ["1:1", "◼ مربع 1:1"], ["1.91:1", "🖥️ أفقي 1.91:1"], ["9:16", "📱 ستوري 9:16"]];
 function targetAR() { const v = prefs.collageAR; if (!v || v === "auto") return 1.5; const [a, b] = v.split(":").map(Number); return a / b; }     // the shape the collage grids aim for (auto = a 3:2 poster)
-const PHOTO_AR = 1380 / 1980;                 // saved-photo aspect (w/h)
+const PHOTO_AR = 1268 / 1868;                 // saved-photo aspect (w/h)
 const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
 function arW() { return prefs.collageAR && prefs.collageAR !== "auto" ? 5 : 1; }       // when the post shape is chosen, matching it matters more than the other grid preferences (no bare paper above/below)
 function pickGrid(n, rk = 1) {
