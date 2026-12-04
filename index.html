@@ -30,6 +30,11 @@
   .stage.framed #flash { background:#fff; }
   .under { width:max(320px, calc(var(--SH) * 2 / 3)); margin:12px auto 0; }
   .track { height:8px; border-radius:4px; background:var(--btn); overflow:hidden; margin-bottom:10px; }
+  #modeBar { display:flex; gap:10px; justify-content:center; align-items:center; flex-wrap:wrap; margin:0 0 10px; }
+  #splitBtns { display:flex; gap:6px; }
+  .mb { border:1px solid var(--line); background:var(--btn); color:var(--fg); border-radius:10px; padding:4px 7px; cursor:pointer; font:inherit; font-size:13px; display:inline-flex; align-items:center; }
+  .mb.on { border-color:var(--acc); background:color-mix(in srgb, var(--acc) 16%, #fff); }
+  #cdTog:not(.on) { opacity:.6; text-decoration:line-through; }
   #bar { height:100%; width:0; background:var(--bar); border-radius:4px; }
   #status { width:fit-content; max-width:100%; margin:0 auto; background:var(--fg); color:#fff; padding:8px 16px; border-radius:12px; font-size:14px; display:flex; gap:10px; text-align:center; }
   /* with a ready-made frame the card is the frame itself: no white box around it, a soft shadow follows its outline */
@@ -183,6 +188,9 @@
       <label style="margin-top:8px"><input type="checkbox" id="mirror" checked> عكس الصورة (مراية)</label>
       <label style="margin-top:10px">جودة الصورة المحفوظة:
         <select id="outScale"><option value="auto">تلقائي — أعلى جودة تدعمها الكاميرا</option><option value="2">دايمًا عالية — 2760×3960</option><option value="1">دايمًا عادية — 1380×1980</option></select></label>
+      <label style="margin-top:10px">🧩 تقسيم الكارت لعدة لقطات:
+        <select id="splitSel"><option value="1">صورة واحدة</option><option value="2">٢ لقطة — فوق بعض</option><option value="3s">٣ لقطات — فوق بعض</option><option value="3t">٣ لقطات — الفوق مقسوم اتنين</option><option value="3b">٣ لقطات — التحت مقسوم اتنين</option><option value="4g">٤ لقطات — شبكة ٢×٢</option></select></label>
+      <div class="hint">الكارت بيتصوّر لقطة ورا لقطة (٣-٢-١ لكل واحدة) وفي الآخر يتحفظ كارت واحد.</div>
       <div style="margin-top:10px">
         <label style="justify-content:space-between">↔️ ظهور أكتر من الكاميرا <b id="fitVal">0%</b></label>
         <input type="range" id="fit" min="0" max="100" value="0" style="width:100%">
@@ -297,6 +305,7 @@
     </div>
     <div class="under">
       <div class="track"><div id="bar"></div></div>
+      <div id="modeBar"><div id="splitBtns"></div><button id="cdTog" class="mb on" title="العد التنازلي قبل كل لقطة (للتصوير من الموبايل أو من الزرار)">⏱ عد تنازلي</button></div>
       <div id="status"><span id="statusText">اضغط "شغّل الكاميرا"</span><span id="statusGesture"></span></div>
     </div>
   </section>
@@ -681,13 +690,47 @@ function computeMask() {
   } catch (e) { console.warn("segmentation failed, disabling", e); segmenter = null; hasMask = false; }
 }
 
+// ---- split cards: the window holds 2, 3 or 4 shots taken one after another ----
+const SPLITS = { "1": 1, "2": 2, "3s": 3, "3t": 3, "3b": 3, "4g": 4 };
+const splitKey = () => SPLITS[prefs.split] ? prefs.split : "1";
+let shots = [], shotS = 1, forceSingle = false;        // shots = finished cells of the card being shot (canvases)
+const multiOn = () => SPLITS[splitKey()] > 1 && !forceSingle;
+function cellRectsFor(k, x, y, w, h, G = 18) {          // [x, y, w, h] of every cell inside a window
+  const hh = (h - G) / 2, hw = (w - G) / 2;
+  if (k === "2") return [[x, y, w, hh], [x, y + hh + G, w, hh]];
+  if (k === "3s") { const t = (h - 2 * G) / 3; return [0, 1, 2].map(i => [x, y + i * (t + G), w, t]); }
+  if (k === "3t") return [[x, y, hw, hh], [x + hw + G, y, hw, hh], [x, y + hh + G, w, hh]];
+  if (k === "3b") return [[x, y, w, hh], [x, y + hh + G, hw, hh], [x + hw + G, y + hh + G, hw, hh]];
+  if (k === "4g") return [[x, y, hw, hh], [x + hw + G, y, hw, hh], [x, y + hh + G, hw, hh], [x + hw + G, y + hh + G, hw, hh]];
+  return [[x, y, w, h]];
+}
+const cellRects = () => cellRectsFor(splitKey(), AX, AY, AW, AH);
+function drawCover(ctx, src, sw, sh, x, y, w, h, mirror) {      // fill a rectangle with the centre of a picture
+  const c = Math.max(w / sw, h / sh), cw = w / c, ch = h / c, cx = (sw - cw) / 2, cy = (sh - ch) / 2;
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  if (mirror) { ctx.translate(x + w, y); ctx.scale(-1, 1); ctx.drawImage(src, cx, cy, cw, ch, 0, 0, w, h); }
+  else ctx.drawImage(src, cx, cy, cw, ch, x, y, w, h);
+  ctx.restore();
+}
+function drawCells(ctx) {
+  ctx.fillStyle = "#fff"; ctx.fillRect(AX, AY, AW, AH);
+  cellRects().forEach(([x, y, w, h], i) => {
+    if (shots[i]) ctx.drawImage(shots[i], x, y, w, h);
+    else if (srcW()) drawCover(ctx, srcEl(), srcW(), srcH(), x, y, w, h, !still && isMirror());
+    else { ctx.fillStyle = mix(BRAND, "#ffffff", 0.88); ctx.fillRect(x, y, w, h); }
+  });
+}
+
 // Draws the whole card. Live preview (scale .5) shows the raw camera; the saved photo (scale 1) has the background removed.
 function renderCard(ctx, s, useMask = false) {
   ctx.save(); ctx.scale(s, s); ctx.clearRect(0, 0, W, H);                // start transparent: the frame's corners must stay see-through
   const framed = prefs.useFrame && frameState !== "none";
   if (!framed || frameState === "loading") { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); }
   if (framed && frameState === "loading") { ctx.restore(); return; }
-  if (srcW()) {
+  if (multiOn()) {
+    ctx.save(); if (!framed) { rrect(ctx, INSET, INSET, W - 2 * INSET, H - 2 * INSET, 22); ctx.clip(); }
+    drawCells(ctx); ctx.restore();
+  } else if (srcW()) {
     const P = placement(), pw = Math.round(AW * s), ph = Math.round(AH * s), k = pw / AW;
     if (pc.width !== pw || pc.height !== ph) { pc.width = pw; pc.height = ph; }
     pctx.globalCompositeOperation = "source-over"; pctx.clearRect(0, 0, pw, ph);
@@ -758,6 +801,21 @@ const fitOf = () => Math.round(100 * fitFor());
 function syncFitUi() { $("fit").value = fitOf(); $("fitVal").textContent = fitOf() + "%"; }
 $("fit").oninput = () => { (prefs.fitBy ||= {})[prefs.camId] = +$("fit").value / 100; $("fitVal").textContent = $("fit").value + "%"; };
 $("fit").onchange = savePrefs;
+const countOn = () => prefs.countOn !== false;
+const glyph = k => `<svg width="24" height="34" viewBox="0 0 24 34"><rect x="1" y="1" width="22" height="32" rx="3" fill="none" stroke="currentColor" opacity=".4"/>${cellRectsFor(k, 3, 3, 18, 28, 2).map(r => `<rect x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}" rx="1.2" fill="currentColor"/>`).join("")}</svg>`;
+const SPLIT_NAMES = { "1": "صورة واحدة", "2": "٢ لقطة", "3s": "٣ فوق بعض", "3t": "٣ — الفوق مقسوم", "3b": "٣ — التحت مقسوم", "4g": "٤ لقطات ٢×٢" };
+$("splitBtns").innerHTML = Object.keys(SPLITS).map(k => `<button class="mb" data-k="${k}" title="${SPLIT_NAMES[k]}">${glyph(k)}</button>`).join("");
+function syncModeUi() {                                    // chips under the card, the settings box and the phone all show the same state
+  document.querySelectorAll("#splitBtns .mb").forEach(b => b.classList.toggle("on", b.dataset.k === splitKey()));
+  $("splitSel").value = splitKey(); $("cdTog").classList.toggle("on", countOn());
+  $("cdTog").textContent = countOn() ? "⏱ عد تنازلي" : "⏱ من غير عد";
+  phoneNotify({ type: "state", split: splitKey(), count: countOn() });
+}
+function setSplit(k) { if (!SPLITS[k]) return; prefs.split = k; savePrefs(); shots = []; syncModeUi(); if (!running) renderCard(lctx, LIVE_SCALE); }
+function setCountOn(v) { prefs.countOn = !!v; savePrefs(); syncModeUi(); }
+$("splitBtns").onclick = e => { const b = e.target.closest(".mb"); if (b && !counting) setSplit(b.dataset.k); };
+$("splitSel").onchange = () => setSplit($("splitSel").value);
+$("cdTog").onclick = () => setCountOn(!countOn());
 $("outScale").value = String(prefs.outScale === 1 || prefs.outScale === 2 ? prefs.outScale : "auto"); $("outScale").onchange = () => { prefs.outScale = $("outScale").value === "auto" ? "auto" : +$("outScale").value; savePrefs(); };
 setInterval(() => {                                                    // tell the operator how much of the camera picture ends up in the frame
   if (!video.videoWidth) return;
@@ -834,7 +892,10 @@ function connectPhoneSignal() {
   phone.es.onmessage = ev => { const m = JSON.parse(ev.data); phone.chain = phone.chain.then(() => onPhoneMsg(m)).catch(e => console.warn("phone msg", e)); };
 }
 async function onPhoneMsg(m) {
+  if (m.type === "split") { if (!counting) setSplit(m.key); return; }
+  if (m.type === "countdown") { setCountOn(m.on); return; }
   if (m.type === "hello") {                                                   // the phone switched selfie <-> back camera, or was turned sideways
+    syncModeUi();                                                             // tell the phone the current split / countdown choice
     const was = phone.facing; phone.facing = m.facing || "user"; phoneFacingNow = phone.facing;
     if (prefs.camId === "phone") {
       $("mirror").checked = isMirror();                                         // selfie = mirrored, back camera = not (each remembers its own choice)
@@ -843,12 +904,12 @@ async function onPhoneMsg(m) {
     }
     return;
   }
-  if (m.type === "caps") { phone.zoom = m.zoom; updateZoomUi(); return; }
+  if (m.type === "caps") { phone.zoom = m.zoom; updateZoomUi(); syncModeUi(); return; }
   if (m.type === "snap") { await takeNativeShot(m.id); return; }
   if (m.type === "shoot") {                                                   // the phone's shutter button
     if (!running) phoneNotify({ type: "busy", why: "شغّل الكاميرا في الـ booth الأول" });
     else if (counting) phoneNotify({ type: "busy", why: "الـ booth بيصوّر دلوقتي" });
-    else startCountdown(!!m.instant);
+    else startCountdown(!!m.instant || !countOn());
     return;
   }
   if (m.type === "peer-left" && m.role === "phone") { setPhoneStatus("الموبايل اتفصل — افتح اللينك تاني", false); return; }
@@ -860,7 +921,7 @@ async function onPhoneMsg(m) {
     pc.onicecandidate = e => { if (e.candidate) phoneSend({ type: "ice", sid: m.sid, candidate: e.candidate }); };
     pc.onconnectionstatechange = () => {
       if (phone.pc !== pc) return;
-      if (pc.connectionState === "connected") { setPhoneStatus("✓ الموبايل متصل", true); updateZoomUi(); }
+      if (pc.connectionState === "connected") { setPhoneStatus("✓ الموبايل متصل", true); updateZoomUi(); syncModeUi(); }
       else if (pc.connectionState === "failed" || pc.connectionState === "disconnected") setPhoneStatus("الاتصال بالموبايل اتقطع…", false);
     };
     pc.ontrack = ev => { if (ev.track.kind === "video") onPhoneStream(ev.streams[0] || new MediaStream([ev.track])); };
@@ -998,7 +1059,7 @@ async function startP2P() {
   pc.onconnectionstatechange = () => {
     if (phone.pc !== pc) return;
     const st = pc.connectionState;
-    if (st === "connected") { stopP2PScan(); updateZoomUi(); setPhoneStatus("✓ الموبايل متصل", true); setTimeout(() => $("pq").classList.contains("open") && $("pq").dataset.mode === "p2p" && $("pq").classList.remove("open"), 1500); }
+    if (st === "connected") { stopP2PScan(); updateZoomUi(); syncModeUi(); setPhoneStatus("✓ الموبايل متصل", true); setTimeout(() => $("pq").classList.contains("open") && $("pq").dataset.mode === "p2p" && $("pq").classList.remove("open"), 1500); }
     else if (st === "failed") setPhoneStatus("الاتصال فشل — تأكد إنهم على نفس الـ Wi-Fi وجرّب تاني", false);
     else if (st === "disconnected") setPhoneStatus("الاتصال اتقطع…", false);
   };
@@ -1144,18 +1205,22 @@ function loop() {
   requestAnimationFrame(loop);
 }
 
-function startCountdown(instant = false) {            // instant: no 3-2-1 (the phone's ⚡ button)
-  counting = true; let n = instant ? 0 : COUNT_FROM;
-  $("bar").style.width = 0;
-  const tick = () => {
-    if (n > 0) { phoneNotify({ type: "count", n }); $("count").textContent = n--; setStatus("نزّل إيدك… 🙂"); setTimeout(tick, 1000); }
-    else {
-      $("count").textContent = "";
-      capture().catch(e => { console.error(e); setStatus("حصل خطأ في التصوير"); })
-        .finally(() => { counting = false; cooldownUntil = performance.now() + COOLDOWN_MS; phoneNotify({ type: "shot" }); });
-    }
+function startCountdown(instant = false) {            // instant: no 3-2-1 (countdown toggled off). A split card repeats it for every cell, unless the countdown is off: then each press takes one cell. Hand gestures always count down.
+  counting = true; $("bar").style.width = 0;
+  const finish = () => { counting = false; cooldownUntil = performance.now() + COOLDOWN_MS; phoneNotify({ type: "shot" }); };
+  const run = () => {
+    let n = instant ? 0 : COUNT_FROM;
+    const tick = () => {
+      if (n > 0) { phoneNotify({ type: "count", n }); $("count").textContent = n--; setStatus(shots.length ? `لقطة ${shots.length + 1} من ${cellRects().length} — خليك جاهز 🙂` : "نزّل إيدك… 🙂"); setTimeout(tick, 1000); }
+      else {
+        $("count").textContent = "";
+        capture().then(more => { if (more === false && !instant) setTimeout(run, 1500); else finish(); })
+          .catch(e => { console.error(e); shots = []; setStatus("حصل خطأ في التصوير"); finish(); });
+      }
+    };
+    tick();
   };
-  tick();
+  run();
 }
 
 // the saved photo: the card lying on a soft warm surface with a light drop shadow
@@ -1177,7 +1242,25 @@ function autoScale() {
   const P = placement(), r = P.sw / AW;                          // source pixels across the window / window width at normal size
   return r >= 1.6 ? 2 : r >= 1.25 ? 1.5 : 1;
 }
+async function captureShot() {                                         // one cell of a split card; the last one saves the whole card
+  const R = cellRects(), n = R.length, i = shots.length;
+  if (!i) {                                                            // sharpness for the whole card: from the widest cell
+    shotS = prefs.outScale === 1 || prefs.outScale === 2 ? prefs.outScale : Math.max(...R.map(([, , w, h]) => { const r = 1 / Math.max(w / srcW(), h / srcH()); return r >= 1.6 ? 2 : r >= 1.25 ? 1.5 : 1; }));
+  }
+  const [, , w, h] = R[i], c = document.createElement("canvas"); c.width = Math.round(w * shotS); c.height = Math.round(h * shotS);
+  drawCover(c.getContext("2d"), srcEl(), srcW(), srcH(), 0, 0, c.width, c.height, !still && isMirror());
+  shots.push(c);
+  const f = $("flash"); f.style.transition = "none"; f.style.opacity = .6;
+  requestAnimationFrame(() => { f.style.transition = "opacity .4s"; f.style.opacity = 0; });
+  if (shots.length < n) { setStatus(`📸 لقطة ${shots.length} من ${n} ✓` + (countOn() ? "" : " — دوس تاني للي بعدها")); return false; }
+  const S = shotS, cv = document.createElement("canvas"); cv.width = W * S; cv.height = H * S;
+  renderCard(cv.getContext("2d"), S, false); shots = [];
+  const blob = await new Promise(r => framePrint(cv, prefs.useFrame && frameState === "ok", S).toBlob(r, "image/jpeg", 0.92));
+  addPhoto(blob); render(); setStatus("📸 تم التصوير!");
+  return true;
+}
 async function capture() {
+  if (multiOn()) return captureShot();
   const S = autoScale();                                              // saved size 1380x1980 x S
   const c = document.createElement("canvas"); c.width = W * S; c.height = H * S;
   renderCard(c.getContext("2d"), S, false);
@@ -1204,13 +1287,13 @@ async function importFiles(files, framed) {
         const bmp = await createImageBitmap(list[i], { imageOrientation: "from-image" }), k = Math.min(1, 3600 / Math.max(bmp.width, bmp.height));
         const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
         c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
-        still = c; const done = capture(); still = null; await done;
+        still = c; forceSingle = true; const done = capture(); still = null; forceSingle = false; await done;
       } else {
         await createImageBitmap(list[i]);                              // fails early if the browser cannot show it
         addPhoto(list[i]); render();
       }
       ok++;
-    } catch (e) { still = null; bad++; console.warn("import", list[i].name, e); }
+    } catch (e) { still = null; forceSingle = false; bad++; console.warn("import", list[i].name, e); }
     await new Promise(r => setTimeout(r, 30));
   }
   setStatus(`📤 اتضافت ${ok} صورة` + (bad ? ` — ${bad} مقدرتش (صيغة مش مدعومة؟)` : ""));
@@ -1788,14 +1871,15 @@ $("gestDel").checked = prefs.gestDel !== false; $("gestDelLock").checked = prefs
 $("gestDel").onchange = () => { prefs.gestDel = $("gestDel").checked; savePrefs(); delSince = 0; setStatus(prefs.gestDel ? "المسح بالإيماءة شغّال 👎" : "المسح بالإيماءة اتقفل"); };
 $("gestDelLock").onchange = () => { prefs.gestDelLock = $("gestDelLock").checked; savePrefs(); };
 $("gestOn").onchange = () => { okSince = delSince = 0; $("bar").style.width = 0; setStatus($("gestOn").checked ? "الإيماءات شغّالة 👌" : "الإيماءات متوقفة — Enter أو الأزرار"); };
-$("manualShot").onclick = () => running && !counting && startCountdown();
+$("manualShot").onclick = () => running && !counting && startCountdown(!countOn());
 $("manualDel").onclick = deleteLast;
+syncModeUi();
 $("startBtn").onclick = start;
 document.addEventListener("keydown", e => {   // Enter = take a photo (with the 3-2-1 countdown)
   if (e.key === "Escape") { closeLB(); closePhoneDialog(); closeFindDialog(); $("settings").classList.remove("open"); return; }
   if (e.key !== "Enter" || e.repeat) return;
   e.preventDefault();                          // don't also "click" a focused button
-  if (running && !counting && !$("lb").classList.contains("open") && !$("pq").classList.contains("open") && !$("fq").classList.contains("open")) startCountdown();
+  if (running && !counting && !$("lb").classList.contains("open") && !$("pq").classList.contains("open") && !$("fq").classList.contains("open")) startCountdown(!countOn());
 });
 
 $("useFrame").checked = prefs.useFrame;
