@@ -21,7 +21,7 @@ fetch_node() {            # $1 = darwin-arm64 | darwin-x64 | win-x64  ->  $WORK/
 
 copy_app_files() {        # $1 = destination folder
   mkdir -p "$1"
-  rsync -a --exclude='dist' --exclude='cert' --exclude='shared' --exclude='tools' --exclude='.git*' --exclude='date-styles.html' --exclude='*.command' --exclude='*.bat' --exclude='README.md' "$ROOT/" "$1/"
+  rsync -a --exclude='dist' --exclude='cert' --exclude='shared' --exclude='tools' --exclude='frame-tests' --exclude='frame-habib-girgis*.png' --exclude='.git*' --exclude='date-styles.html' --exclude='*.command' --exclude='*.bat' --exclude='README.md' "$ROOT/" "$1/"
 }
 
 make_icon() {             # $1 = output .icns
