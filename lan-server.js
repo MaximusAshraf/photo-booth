@@ -36,24 +36,24 @@ function ensureCert() {
 }
 
 // ---------- WebRTC signaling over Server-Sent Events ----------
-// GET  /sig/<room>/<role>  -> event stream of messages meant for <role>   (role = booth | phone)
-// POST /sig/<room>/<role>  -> body is one JSON message, delivered to the OTHER role
+// GET  /sig/<room>/<role>  -> event stream of messages meant for <role>   (role = booth | phone | phone2 | phone3)
+// POST /sig/<room>/<role>  -> body is one JSON message. From the booth it goes to the phone named in "to" (default "phone"); from a phone it goes to the booth, stamped with "from".
 const rooms = new Map();
-const other = r => (r === "booth" ? "phone" : "booth");
+const ROLES = ["booth", "phone", "phone2", "phone3"], PHONES = ["phone", "phone2", "phone3"];
 function getRoom(id) {
-  let r = rooms.get(id); if (!r) { r = { booth: null, phone: null, qBooth: [], qPhone: [], t: Date.now() }; rooms.set(id, r); }
+  let r = rooms.get(id); if (!r) { r = { booth: null, phone: null, phone2: null, phone3: null, q: { booth: [], phone: [], phone2: [], phone3: [] }, t: Date.now() }; rooms.set(id, r); }
   r.t = Date.now(); return r;
 }
-const queueOf = (r, role) => (role === "booth" ? r.qBooth : r.qPhone);
+const queueOf = (r, role) => r.q[role];
 function deliver(r, role, msg) {
   const peer = r[role], line = `data: ${JSON.stringify(msg)}\n\n`;
   if (peer) peer.res.write(line);
   else if (!String(msg.type).startsWith("peer-")) { const q = queueOf(r, role); q.push(msg); if (q.length > 100) q.shift(); }   // presence notices are not worth queuing
 }
-setInterval(() => { for (const [id, r] of rooms) if (Date.now() - r.t > 2 * 3600e3 && !r.booth && !r.phone) rooms.delete(id); }, 600e3);
+setInterval(() => { for (const [id, r] of rooms) if (Date.now() - r.t > 2 * 3600e3 && ROLES.every(x => !r[x])) rooms.delete(id); }, 600e3);
 
 function handleSignal(req, res, room, role) {
-  if (!/^[a-z0-9]{4,40}$/.test(room) || !/^(booth|phone)$/.test(role)) { res.writeHead(400); return res.end("bad room"); }
+  if (!/^[a-z0-9]{4,40}$/.test(room) || !ROLES.includes(role)) { res.writeHead(400); return res.end("bad room"); }
   const r = getRoom(room);
   if (req.method === "GET") {
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", "X-Accel-Buffering": "no" });
@@ -61,15 +61,22 @@ function handleSignal(req, res, room, role) {
     r[role]?.res.end();                                           // a newer page replaces the older one
     const me = { res }; r[role] = me;
     const q = queueOf(r, role); while (q.length) res.write(`data: ${JSON.stringify(q.shift())}\n\n`);
-    deliver(r, other(role), { type: "peer-joined", role });       // tell the other side someone is here
-    const ping = setInterval(() => res.write(": ping\n\n"), 15000);
-    req.on("close", () => { clearInterval(ping); if (r[role] === me) { r[role] = null; deliver(r, other(role), { type: "peer-left", role }); } });
+    if (role === "booth") PHONES.forEach(x => r[x] && deliver(r, x, { type: "peer-joined", role }));   // tell the other side someone is here
+    else deliver(r, "booth", { type: "peer-joined", role });
+    req.socket.setKeepAlive(true, 5000); req.socket.setNoDelay(true);
+    const ping = setInterval(() => res.write(": ping\n\n"), 8000);
+    req.on("close", () => { clearInterval(ping); if (r[role] === me) { r[role] = null; if (role === "booth") PHONES.forEach(x => r[x] && deliver(r, x, { type: "peer-left", role })); else deliver(r, "booth", { type: "peer-left", role }); } });
     return;
   }
   if (req.method === "POST") {
     let body = ""; req.on("data", c => { body += c; if (body.length > 200e3) req.destroy(); });
     req.on("end", () => {
-      try { deliver(r, other(role), JSON.parse(body)); res.writeHead(204); res.end(); }
+      try {
+        const m = JSON.parse(body);
+        if (role === "booth") deliver(r, PHONES.includes(m.to) ? m.to : "phone", m);
+        else { m.from = role; deliver(r, "booth", m); }
+        res.writeHead(204); res.end();
+      }
       catch { res.writeHead(400); res.end("bad json"); }
     });
     return;
@@ -91,7 +98,7 @@ function handleSnap(req, res, room, id) {
       const sid = crypto.randomBytes(8).toString("hex");
       snaps.set(sid, { room, buf, t: Date.now() });
       const r = getRoom(room);
-      deliver(r, "booth", { type: "snap", id: sid });
+      const slot = String(req.headers["x-slot"] || ""); deliver(r, "booth", { type: "snap", id: sid, ...(slot === "2" || slot === "3" ? { from: "phone" + slot } : {}) });
       json(res, { delivered: !!r.booth });
     });
   }

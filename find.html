@@ -149,6 +149,11 @@
     <img id="r-selfie" class="selfie" alt="">
     <h1 id="r-title">—</h1>
     <p id="r-sub"></p>
+    <div class="stack" id="allBox" hidden style="margin-bottom:10px">
+      <button id="btn-all" class="primary">⬇️ تنزيل الكل</button>
+      <button id="btn-zip">🗜️ تنزيل كله في ملف ZIP</button>
+      <p id="all-note" style="margin:0;font-size:14px;opacity:.75"></p>
+    </div>
     <div id="r-grid" class="grid"></div>
     <div class="stack" style="margin-top:6px">
       <button id="btn-wider" hidden>🔍 وسّع البحث (نتايج أقل تطابقًا)</button>
@@ -190,7 +195,7 @@ FACES.loadModels().catch(() => { $("dl-t").textContent = "⚠️ تعذّر تح
 
 function fail(t, s) {
   show("p-res");
-  $("r-title").textContent = t; $("r-sub").textContent = s; $("r-grid").textContent = ""; $("btn-wider").hidden = true;
+  $("r-title").textContent = t; $("r-sub").textContent = s; $("r-grid").textContent = ""; $("btn-wider").hidden = true; $("allBox").hidden = true; lastList = [];
 }
 
 async function search(min) {
@@ -226,9 +231,13 @@ async function showResults(wide) {
   if (!list.length) {
     $("r-title").textContent = "ملقيناش صور مطابقة";
     $("r-sub").textContent = wide ? "جرّب سيلفي أوضح أو في إضاءة أحسن." : "ممكن صورك لسه متفهرستش، أو جرّب توسّع البحث.";
-    $("btn-wider").hidden = wide; return;
+    $("btn-wider").hidden = wide; $("allBox").hidden = true; lastList = []; return;
   }
   const n = list.length;
+  lastList = list; allFiles = null; $("allBox").hidden = false; $("btn-all").textContent = `⬇️ تنزيل الكل (${n})`; $("all-note").textContent = "";
+  $("btn-all").hidden = !(navigator.canShare && navigator.canShare({ files: [new File([""], "a.jpg", { type: "image/jpeg" })] }));   // the share sheet saves them straight to the gallery on phones
+  if ($("btn-all").hidden) $("btn-zip").className = "primary"; else $("btn-zip").className = "";
+  prefetchAll();
   $("r-title").textContent = (n === 1 ? "لقينا صورة واحدة" : n === 2 ? "لقينا صورتين" : `لقينا ${n} ${n <= 10 ? "صور" : "صورة"}`) + " ممكن تكون ليك 🎉";
   $("r-sub").textContent = (lastQuery.multi ? "لقينا أكتر من وش في السيلفي وأخدنا الأكبر. " : "") + "النسبة تقديرية، دوس على الصورة تشوفها كبيرة.";
   $("btn-wider").hidden = wide;
@@ -241,6 +250,60 @@ async function showResults(wide) {
     grid.appendChild(b);
   }
 }
+
+// ---- download everything found, in one go ----
+let lastList = [], allFiles = null, allBusy = null;
+function prefetchAll() {                                                  // fetched in the background, so the button reacts at once (phones only allow the share sheet right after a tap)
+  if (allBusy) return allBusy;
+  const list = lastList.slice(), out = new Array(list.length); let next = 0, done = 0;
+  const worker = async () => {
+    while (next < list.length) {
+      const i = next++, r = list[i];
+      try { const b = await (await fetch(`/photo/${r.id}`)).blob(); out[i] = new File([b], `photo-booth-${r.id.slice(0, 6)}.jpg`, { type: b.type || "image/jpeg" }); } catch { out[i] = null; }
+      $("all-note").textContent = `بجهّز الصور… ${++done} من ${list.length}`;
+    }
+  };
+  allBusy = Promise.all([worker(), worker(), worker()]).then(() => {
+    if (list === undefined || lastList.length !== list.length) return null;
+    allFiles = out.filter(Boolean); $("all-note").textContent = allFiles.length < list.length ? `اتجهّز ${allFiles.length} من ${list.length} صورة` : ""; return allFiles;
+  }).finally(() => { allBusy = null; });
+  return allBusy;
+}
+const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = u8 => { let c = -1; for (let i = 0; i < u8.length; i++) c = crcT[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+async function makeZip(files) {                                           // a plain "stored" ZIP (JPEGs do not compress), no library needed
+  const enc = new TextEncoder(), parts = [], cd = []; let off = 0;
+  for (const f of files) {
+    const data = new Uint8Array(await f.arrayBuffer()), nm = enc.encode(f.name), crc = crc32(data), sz = data.length;
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(12, 0x21, true);
+    h.setUint32(14, crc, true); h.setUint32(18, sz, true); h.setUint32(22, sz, true); h.setUint16(26, nm.length, true);
+    parts.push(h, nm, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(14, 0x21, true);
+    c.setUint32(16, crc, true); c.setUint32(20, sz, true); c.setUint32(24, sz, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+    cd.push(c, nm); off += 30 + nm.length + sz;
+  }
+  const cdSize = cd.reduce((a, p) => a + p.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cdSize, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...cd, e], { type: "application/zip" });
+}
+async function allReady() { return allFiles || (await prefetchAll()) || allFiles || []; }
+$("btn-all").onclick = async () => {                                      // phones: the share sheet (Save N images)
+  const files = await allReady();
+  if (!files.length) { $("all-note").textContent = "مقدرتش أحمّل الصور — جرّب تاني."; return; }
+  try { await navigator.share({ files, title: "Photo Booth" }); }
+  catch (e) {
+    if (e.name === "AbortError") return;
+    $("all-note").textContent = "الشاشة مسمحتش بالحفظ المباشر — بنزّلهم في ملف ZIP."; $("btn-zip").click();
+  }
+};
+$("btn-zip").onclick = async () => {
+  const files = await allReady();
+  if (!files.length) { $("all-note").textContent = "مقدرتش أحمّل الصور — جرّب تاني."; return; }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(await makeZip(files)); a.download = "photo-booth-photos.zip";
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+};
 
 function openPhoto(r) {
   $("lb").classList.add("on");

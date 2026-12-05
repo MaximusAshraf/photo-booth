@@ -75,6 +75,67 @@
   #zoomRow label { white-space:nowrap; }
   #zoomRow input { flex:1; }
   #dims { margin:-4px 0 0; }
+
+  /* ===== camera-app look for the live page ===== */
+  #pLive.on { position:fixed; inset:0; z-index:5; background:#000; padding:calc(8px + env(safe-area-inset-top)) 10px calc(12px + env(safe-area-inset-bottom)); gap:8px; flex-direction:column; }
+  #camTop { display:flex; align-items:center; justify-content:space-between; gap:8px; direction:ltr; }
+  #camTop .ct { flex:0 0 44px; width:44px; height:44px; padding:0; border-radius:50%; font-size:20px; background:#ffffff22; color:#fff; }
+  #cdTog.on { background:#facc15; color:#000; }
+  #cdTog:not(.on) { opacity:.6; text-decoration:line-through; }
+  #splitRow { flex:1; justify-content:center; flex-wrap:nowrap; overflow-x:auto; }
+  #splitRow .mb { background:#ffffff1c; border:1px solid #ffffff33; color:#fff; padding:3px 6px; flex:none; }
+  #splitRow .mb.on { border-color:#facc15; background:#facc1533; color:#facc15; }
+  #pLive .stage { border-radius:12px; background:#111; }
+  #stPill { position:absolute; left:50%; bottom:10px; transform:translateX(-50%); max-width:92%; padding:5px 12px; border-radius:20px; background:#000a; color:#fff; font-size:12.5px; text-align:center; pointer-events:none; line-height:1.5; }
+  #stPill:empty { display:none; } #stPill.bad { background:#b91c1cdd; } #stPill.ok { background:#15803dcc; }
+  #pLive #cnt { font-size:200px; }
+  #pLive #dims { color:#9db4cf; margin:0; }
+  #zoomRow { display:none; align-items:center; gap:10px; padding:4px 10px; direction:ltr; }
+  #zoomRow label { color:#fff; white-space:nowrap; font-size:14px; } #zoomRow b { color:#facc15; }
+  #zoomRow input { flex:1; accent-color:#facc15; }
+  #ctrl { direction:ltr; align-items:center; justify-content:space-between; padding:2px 10px 4px; }
+  #ctrl .side { flex:0 0 56px; width:56px; height:56px; padding:0; border-radius:50%; font-size:24px; background:#ffffff22; color:#fff; overflow:hidden; position:relative; }
+  #ctrl .rt { display:flex; align-items:center; gap:10px; flex:0 0 auto; min-width:56px; justify-content:flex-end; }
+  #lastTh { border:2px solid #fff !important; }
+  #lastTh img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  #lastTh span { position:absolute; inset:auto 0 0 0; font-size:11px; background:#000a; color:#fff; line-height:1.4; }
+  #pLive #shoot { flex:0 0 78px; width:78px; height:78px; padding:0; border-radius:50%; background:transparent; border:4px solid #fff; display:flex; align-items:center; justify-content:center; }
+  #shoot i { display:block; width:60px; height:60px; border-radius:50%; background:#fff; transition:transform .1s; }
+  #shoot:active:not(:disabled) i { transform:scale(.88); } #shoot:disabled { opacity:.35; }
+  #ans.show { position:fixed; inset:0; z-index:30; overflow:auto; border-radius:0; display:block; }
+  #pLive details { display:none; }
+  /* my photos: gallery + viewer */
+  #gal, #lb { position:fixed; inset:0; z-index:40; background:#0b1220; color:#fff; display:flex; flex-direction:column; direction:rtl; }
+  #gal[hidden], #lb[hidden] { display:none; }
+  #galBar, #lbBar { display:flex; align-items:center; justify-content:space-between; padding:calc(10px + env(safe-area-inset-top)) 12px 10px; gap:10px; }
+  #galBar button, #lbBar button { background:#ffffff22; color:#fff; padding:10px 16px; border-radius:12px; }
+  #lbBar .danger { background:#dc2626; }
+  #galGrid { flex:1; overflow:auto; display:grid; grid-template-columns:repeat(3,1fr); gap:6px; padding:6px 10px calc(14px + env(safe-area-inset-bottom)); align-content:start; }
+  #galGrid .g { aspect-ratio:3/4; border-radius:8px; overflow:hidden; background:#1e293b; }
+  #galGrid img { width:100%; height:100%; object-fit:cover; display:block; }
+  #galEmpty { text-align:center; color:#94a3b8; padding:40px 20px; }
+  #galEmpty[hidden] { display:none; }
+  #lbBox { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; touch-action:pan-y; }
+  #lbImg { max-width:100%; max-height:100%; object-fit:contain; }
+  #lbNav { display:flex; justify-content:space-between; padding:10px 20px calc(16px + env(safe-area-inset-bottom)); direction:ltr; }
+  #lbNav button { width:70px; background:#ffffff22; color:#fff; font-size:26px; padding:10px; border-radius:14px; }
+  #camTop { flex-wrap:wrap; }
+  #splitRow { order:3; flex:1 0 100%; display:flex; flex-wrap:nowrap; justify-content:center; gap:5px; overflow:visible; }
+  #splitRow .mb { flex:1 1 0; min-width:0; max-width:52px; justify-content:center; padding:3px 0; }
+  #splitRow .mb svg { width:min(22px,100%); height:auto; max-height:32px; }
+  #camTop #toNative { margin-inline-end:auto; }
+  #galGrid .g { position:relative; }
+  #galGrid .g.newest { outline:3px solid #facc15; outline-offset:-3px; }
+  #galGrid .g .nw { position:absolute; top:6px; inset-inline-start:6px; background:#facc15; color:#000; font-size:11px; font-weight:800; padding:2px 8px; border-radius:10px; }
+  #lbBadge { background:#facc15; color:#000; font-weight:800; font-size:12px; padding:2px 10px; border-radius:10px; margin-inline-start:8px; }
+  #lbBadge[hidden] { display:none; }
+  #splitView { position:absolute; background:#0b0f16; border-radius:6px; overflow:hidden; box-shadow:0 0 0 3000px #000; }
+  #splitView .c { position:absolute; overflow:hidden; border-radius:4px; background:#1b2433; display:flex; align-items:center; justify-content:center; color:#6b7c93; font-size:28px; font-weight:800; }
+  #splitView .c.act { outline:3px solid #facc15; outline-offset:-3px; z-index:1; background:#000; }
+  #splitView .c img, #splitView .c video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  #splitView .c.done::after { content:"✓"; position:absolute; top:4px; inset-inline-end:6px; color:#fff; font-size:15px; background:#16a34a; border-radius:50%; width:22px; height:22px; display:flex; align-items:center; justify-content:center; z-index:2; }
+  #splitView[hidden], #guideLbl[hidden] { display:none; }
+  #guideLbl { position:absolute; top:8px; left:50%; transform:translateX(-50%); background:#facc15; color:#000; font-weight:800; font-size:13px; padding:3px 12px; border-radius:14px; pointer-events:none; z-index:2; white-space:nowrap; }
 </style>
 </head>
 <body>
@@ -106,22 +167,26 @@
 
   <!-- 2) live video from this phone, shutter from the phone or the booth -->
   <section class="panel" id="pLive">
+    <div id="camTop">
+      <button id="toNative" class="ct" title="تصوير بكاميرا الموبايل الأصلية">📷</button>
+      <div id="splitRow"></div>
+      <button id="cdTog" class="ct on" disabled title="العد التنازلي: شغّال / مقفول">⏱</button>
+    </div>
     <div id="stageBox"><div class="stage">
       <video id="pv" playsinline muted autoplay></video>
       <div class="hint-over" id="over"><div><div id="overMsg" style="margin-bottom:14px">الكاميرا مقفولة</div><button id="go" class="primary bigstart">▶ ابدأ</button></div></div>
+      <div id="splitView" hidden></div><div id="guideLbl" hidden></div>
       <div id="cnt"></div>
-    </div></div>
+    </div><div id="stPill"></div></div>
     <div id="dims"></div>
-    <div id="zoomRow" class="card" style="display:none">
-      <label for="zoom" style="font-size:14px;color:var(--mut)">🔍 <b id="zoomVal" style="color:#0b4a8a">1.0×</b></label>
+    <div id="zoomRow" style="display:none">
+      <label for="zoom">🔍 <b id="zoomVal">1.0×</b></label>
       <input id="zoom" type="range">
     </div>
-    <div id="splitRow"></div>
     <div id="ctrl">
-      <button id="flip" class="side" disabled title="اقلب الكاميرا">🔄</button>
-      <button id="shoot" disabled>📸 صوّر</button>
-      <button id="cdTog" class="side on" disabled title="العد التنازلي: شغّال / مقفول">⏱</button>
-      <button id="lens" class="side" style="display:none" title="العدسة">🔭</button>
+      <button id="lastTh" class="side" style="visibility:hidden" title="صوري"><img id="lastImg" alt=""><span id="lastN"></span></button>
+      <button id="shoot" disabled aria-label="صوّر"><i></i></button>
+      <div class="rt"><button id="lens" class="side" style="display:none" title="العدسة">🔭</button><button id="flip" class="side" disabled title="اقلب الكاميرا">🔄</button></div>
     </div>
     <div id="ans">
       <div><b>وجّه الشاشة دي لكاميرا اللاب</b> (من حوالي 20-30 سم) لحد ما الـ booth يلقطها.</div>
@@ -131,6 +196,16 @@
     <details><summary>💡 نصايح</summary><p class="hint">سيب الشاشة شغّالة وحط الموبايل على ترايبود (والأفضل واقف بالطول)، ويفضّل يكون على الشاحن. الصورة بتروح مباشرة للـ Mac على نفس الـ Wi-Fi ومبتعدّيش على أي سيرفر.</p></details>
   </section>
 </main>
+<div id="gal" hidden>
+  <div id="galBar"><button id="galClose">✕</button><b id="galTitle">صوري</b><span></span></div>
+  <div id="galGrid"></div>
+  <div id="galEmpty">لسه مفيش صور اتصورت من الموبايل ده</div>
+</div>
+<div id="lb" hidden>
+  <div id="lbBar"><button id="lbClose">✕</button><b><span id="lbCount"></span><span id="lbBadge" hidden>⭐ الأحدث</span></b><button id="lbDel" class="danger">🗑 امسح</button></div>
+  <div id="lbBox"><img id="lbImg" alt=""></div>
+  <div id="lbNav"><button id="lbPrev">‹</button><button id="lbNext">›</button></div>
+</div>
 <div id="flash"></div>
 
 <script>
@@ -141,8 +216,11 @@ const offerPayload = hashP.get("o"), compactPayload = hashP.get("c");           
 const P2P = !!(offerPayload || compactPayload);
 let facing = "user", stream = null, pc = null, es = null, sid = "", wake = null, dc = null, ready = false;
 
-const setSt = (t, cls = "") => { const e = $("st"); e.textContent = t; e.className = cls; };
-const post = m => fetch(`/sig/${room}/phone`, { method: "POST", body: JSON.stringify(m) }).catch(() => {});
+const setSt = (t, cls = "") => { const e = $("st"); e.textContent = t; e.className = cls; const p = $("stPill"); p.textContent = t; p.className = cls; };
+const slotN = ["2", "3"].includes(new URLSearchParams(location.search).get("slot")) ? new URLSearchParams(location.search).get("slot") : "1";   // up to 3 phones can work together: each QR carries its own number
+const ROLE = slotN === "1" ? "phone" : "phone" + slotN;
+if (slotN !== "1") document.title = "موبايل " + slotN + " — Photo Booth";
+const post = m => fetch(`/sig/${room}/${ROLE}`, { method: "POST", body: JSON.stringify(m) }).catch(() => {});
 const send = m => { if (P2P) { if (dc?.readyState === "open") dc.send(JSON.stringify(m)); } else post(m); };
 
 // ---- helpers shared with the booth page ----
@@ -198,19 +276,38 @@ async function nextLens() {                                // cycle through the 
   $("lens").disabled = false;
 }
 function noteFacing() {
-  const st = stream.getVideoTracks()[0].getSettings(); facing = st.facingMode || facing;
+  const st = stream.getVideoTracks()[0].getSettings(); facing = st.facingMode || facing; $("pv").style.transform = facing === "user" ? "scaleX(-1)" : "";
   $("dims").textContent = st.width && st.height ? `${st.width}×${st.height}${st.width > st.height ? " — أفقي! لفّ الموبايل بالطول" : " — طولي ✓"}` : "";
 }
 
 async function lockScreen() { try { wake = await navigator.wakeLock?.request("screen"); } catch {} }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && stream) lockScreen(); });
+// Android pauses or kills the camera when the screen dims, the page is hidden, or another app takes it: bring it back by itself
+let recovering = false;
+async function recoverCamera(why) {
+  if (!stream || recovering) return;
+  const t = stream.getVideoTracks()[0];
+  if (t && t.readyState === "live" && !t.muted) return;
+  recovering = true; setSt("الكاميرا وقفت (" + why + ") — برجّعها…", "bad");
+  try { await swapStream(facing, lensId); setSt("✓ الكاميرا رجعت", "ok"); watchTrack(); }
+  catch (e) { setSt("الكاميرا مرجعتش: " + (e.message || e.name) + " — دوس 🔄 أو افتح الصفحة تاني", "bad"); }
+  recovering = false;
+}
+function watchTrack() {
+  const t = stream?.getVideoTracks()[0]; if (!t) return;
+  t.onended = () => setTimeout(() => recoverCamera("اتقفلت"), 400);
+  t.onunmute = () => { if (ready) setSt("✓ متصل — دوس 📸 صوّر", "ok"); };
+  t.onmute = () => setSt("الكاميرا واقفة مؤقتًا… سيب الشاشة شغّالة", "bad");
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && stream) { lockScreen(); recoverCamera("الصفحة كانت مخفية"); } });
+setInterval(() => { if (stream && document.visibilityState === "visible") recoverCamera("وقفت"); }, 4000);
 
 // ---- messages from the booth (countdown, "photo taken", "busy") ----
 const buzz = () => { try { navigator.vibrate?.(120); } catch {} };
 function flash() { const f = $("flash"); f.style.transition = "none"; f.style.opacity = .85; requestAnimationFrame(() => { f.style.transition = "opacity .5s"; f.style.opacity = 0; }); }
 function shootBusy(b) { $("shoot").disabled = b || !ready; }
 // ---- split card + countdown toggle, kept in sync with the booth ----
-let cdOn = true, splitNow = "1";
+let cdOn = false, splitNow = "1", cdInit = false;            // the countdown is OFF on a phone until it is switched on here (remembered per phone)
+try { cdOn = localStorage.getItem("pb.cd." + (new URLSearchParams(location.search).get("slot") || "1")) === "1"; } catch {}
 function cellsFor(k, x, y, w, h, G) {
   const hh = (h - G) / 2, hw = (w - G) / 2;
   if (k === "2") return [[x, y, w, hh], [x, y + hh + G, w, hh]];
@@ -221,17 +318,57 @@ function cellsFor(k, x, y, w, h, G) {
   return [[x, y, w, h]];
 }
 const SPLIT_LIST = ["1", "2", "3s", "3t", "3b", "4g"];
-$("splitRow").innerHTML = SPLIT_LIST.map(k => `<button class="mb" data-k="${k}"><svg width="24" height="34" viewBox="0 0 24 34"><rect x="1" y="1" width="22" height="32" rx="3" fill="none" stroke="currentColor" opacity=".4"/>${cellsFor(k, 3, 3, 18, 28, 2).map(r => `<rect x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}" rx="1.2" fill="currentColor"/>`).join("")}</svg></button>`).join("");
+$("splitRow").innerHTML = [...SPLIT_LIST].reverse().map(k => `<button class="mb" data-k="${k}"><svg width="24" height="34" viewBox="0 0 24 34"><rect x="1" y="1" width="22" height="32" rx="3" fill="none" stroke="currentColor" opacity=".4"/>${cellsFor(k, 3, 3, 18, 28, 2).map(r => `<rect x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}" rx="1.2" fill="currentColor"/>`).join("")}</svg></button>`).join("");
+// the phone screen itself is split like the booth's card: finished cells show their shot, the live picture sits in the NEXT cell, the rest wait
+let cells = [], cardAr = 0.68, cellI = 0, snaps = [], splitSig = "";
+const cellVid = document.createElement("video"); cellVid.muted = true; cellVid.playsInline = true; cellVid.autoplay = true;
+function grabCell(idx) {                                                      // small copy of the picture for a finished cell (same crop the booth makes)
+  const v = $("pv"), c = cells[idx]; if (!v.videoWidth || !c) return;
+  const a = c[2] * cardAr / c[3], vw = v.videoWidth, vh = v.videoHeight;
+  const sw = a > vw / vh ? vw : vh * a, sh = a > vw / vh ? vw / a : vh;
+  const cv = document.createElement("canvas"); cv.width = 260; cv.height = Math.round(260 / a);
+  const x = cv.getContext("2d"); if (facing === "user") { x.translate(cv.width, 0); x.scale(-1, 1); }
+  x.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, cv.width, cv.height);
+  snaps[idx] = cv.toDataURL("image/jpeg", 0.7);
+}
+function takeState(m) {
+  const nc = m.cells || [], sig = m.split + ":" + nc.length;
+  if (sig !== splitSig) { snaps = []; splitSig = sig; }
+  cells = nc; cardAr = m.card || 0.68;
+  const i = m.i || 0;
+  if (i === 0) snaps = []; else if (i === cellI + 1 && !snaps[cellI]) grabCell(cellI);
+  cellI = i;
+}
+function paintGuide() {
+  const sv = $("splitView"), l = $("guideLbl"), st = document.querySelector("#pLive .stage"), n = cells.length;
+  const on = n > 1 && st.clientWidth && $("over").style.display === "none";
+  $("pv").style.visibility = on ? "hidden" : "";
+  if (!on) { sv.hidden = l.hidden = true; return; }
+  const W = st.clientWidth, H = st.clientHeight, w = cardAr > W / H ? W : H * cardAr, h = cardAr > W / H ? W / cardAr : H, act = Math.min(cellI, n - 1);
+  Object.assign(sv.style, { width: w + "px", height: h + "px", left: (W - w) / 2 + "px", top: (H - h) / 2 + "px" });
+  if (cellVid.srcObject !== $("pv").srcObject) cellVid.srcObject = $("pv").srcObject;
+  cellVid.style.transform = $("pv").style.transform;
+  sv.replaceChildren(...cells.map((c, i) => {
+    const d = document.createElement("div"); d.className = "c" + (i === act ? " act" : snaps[i] || i < act ? " done" : "");
+    Object.assign(d.style, { left: c[0] * 100 + "%", top: c[1] * 100 + "%", width: c[2] * 100 + "%", height: c[3] * 100 + "%" });
+    if (i === act) d.append(cellVid); else if (snaps[i]) { const im = new Image(); im.src = snaps[i]; d.append(im); } else d.textContent = i + 1;
+    return d;
+  }));
+  cellVid.play().catch(() => {});
+  l.textContent = "📸 لقطة " + (act + 1) + " من " + n; sv.hidden = l.hidden = false;
+}
+new ResizeObserver(() => paintGuide()).observe(document.querySelector("#pLive .stage"));
+$("pv").addEventListener("loadedmetadata", paintGuide);
 function paintMode() { document.querySelectorAll("#splitRow .mb").forEach(b => b.classList.toggle("on", b.dataset.k === splitNow)); $("cdTog").classList.toggle("on", cdOn); }
 $("splitRow").onclick = e => { const b = e.target.closest(".mb"); if (!b) return; splitNow = b.dataset.k; paintMode(); send({ type: "split", key: splitNow }); };
-$("cdTog").onclick = () => { cdOn = !cdOn; paintMode(); setSt(cdOn ? "⏱ العد التنازلي شغّال" : "⏱ التصوير فوري من غير عد", "ok"); send({ type: "countdown", on: cdOn }); };
+$("cdTog").onclick = () => { cdOn = !cdOn; try { localStorage.setItem("pb.cd." + slotN, cdOn ? "1" : "0"); } catch {} paintMode(); setSt(cdOn ? "⏱ العد التنازلي شغّال" : "⏱ التصوير فوري من غير عد", "ok"); send({ type: "countdown", on: cdOn }); };
 paintMode();
 // ---- camera zoom (Android Chrome exposes it; iPhone Safari does not) — the booth can drive it too ----
 function reportCaps() {
   const t = stream?.getVideoTracks()[0], c = t?.getCapabilities?.().zoom;
   if (!c) { $("zoomRow").style.display = "none"; send({ type: "caps", zoom: null }); return; }
   const cur = t.getSettings().zoom ?? c.min, z = $("zoom");
-  z.min = c.min; z.max = c.max; z.step = c.step || 0.1; z.value = cur; $("zoomVal").textContent = (+cur).toFixed(1) + "×"; $("zoomRow").style.display = "";
+  z.min = c.min; z.max = c.max; z.step = c.step || 0.1; z.value = cur; $("zoomVal").textContent = (+cur).toFixed(1) + "×"; $("zoomRow").style.display = "flex";
   send({ type: "caps", zoom: { min: c.min, max: c.max, step: c.step || 0.1, value: cur } });
 }
 async function setZoom(v) {
@@ -241,9 +378,43 @@ async function setZoom(v) {
 }
 $("zoom").oninput = () => { setZoom($("zoom").value); };
 
+// ---- my photos: what THIS phone shot, with enlarge + delete (the booth owns the files, we only hold ids/tokens) ----
+let mine = [], lbI = -1;
+const thumbUrl = x => `/photo/${x.token}/thumb`, fullUrl = x => `/photo/${x.token}`;
+function paintMine() {
+  const has = !!room && !P2P && mine.length > 0;
+  $("lastTh").style.visibility = has ? "visible" : "hidden";
+  if (has) { $("lastImg").onerror = () => { $("lastImg").onerror = null; $("lastImg").src = fullUrl(mine[0]); }; $("lastImg").src = thumbUrl(mine[0]); $("lastN").textContent = mine.length; }
+  if (!$("gal").hidden) {
+    $("galGrid").innerHTML = mine.map((x, i) => `<div class="g${i === 0 ? " newest" : ""}" data-i="${i}"><img loading="lazy" src="${thumbUrl(x)}" onerror="this.onerror=null;this.src='${fullUrl(x)}'">${i === 0 ? '<span class="nw">⭐ الأحدث</span>' : ""}</div>`).join("");
+    $("galEmpty").hidden = mine.length > 0;
+  }
+  if (!$("lb").hidden) { if (!mine.length) closeLb(); else showLb(Math.min(lbI, mine.length - 1)); }
+}
+function showLb(i) { lbI = i; $("lbImg").src = fullUrl(mine[i]); $("lbCount").textContent = (i + 1) + " / " + mine.length; $("lbBadge").hidden = i !== 0; }
+function closeLb() { $("lb").hidden = true; }
+$("lastTh").onclick = () => { $("gal").hidden = false; paintMine(); };
+$("galClose").onclick = () => { $("gal").hidden = true; };
+$("galGrid").onclick = e => { const g = e.target.closest(".g"); if (!g) return; $("lb").hidden = false; showLb(+g.dataset.i); };
+$("lbClose").onclick = closeLb;
+$("lbPrev").onclick = () => { if (mine.length) showLb((lbI + 1) % mine.length); };     // older
+$("lbNext").onclick = () => { if (mine.length) showLb((lbI - 1 + mine.length) % mine.length); };   // newer
+$("lbDel").onclick = () => {
+  const x = mine[lbI]; if (!x || !confirm("تمسح الصورة دي؟ هتتمسح من الـ booth كمان.")) return;
+  send({ type: "del", id: x.id }); mine = mine.filter(y => y.id !== x.id); paintMine();
+};
+(() => { let x0 = null; const b = $("lbBox");
+  b.addEventListener("touchstart", e => { x0 = e.touches[0].clientX; }, { passive: true });
+  b.addEventListener("touchend", e => { if (x0 == null) return; const d = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(d) > 50) (d < 0 ? $("lbNext") : $("lbPrev")).click(); }, { passive: true }); })();
+$("toNative").onclick = () => showTab("native");
+$("toNative").style.display = room && !P2P ? "" : "none";
+
 function onBoothMsg(m) {
+  if (m.type === "photo") { if (!mine.some(x => x.id === m.id)) mine.unshift({ id: m.id, token: m.token }); paintMine(); return; }
+  if (m.type === "mine") { mine = m.list || []; paintMine(); return; }
+  if (m.type === "gone") { mine = mine.filter(x => x.id !== m.id); paintMine(); return; }
   if (m.type === "zoom") { setZoom(m.value); return; }
-  if (m.type === "state") { splitNow = m.split || "1"; cdOn = m.count !== false; paintMode(); return; }
+  if (m.type === "state") { splitNow = m.split || "1"; if (!cdInit) { cdInit = true; if ((m.count !== false) !== cdOn) send({ type: "countdown", on: cdOn }); } else cdOn = m.count !== false; takeState(m); paintMode(); paintGuide(); return; }
   if (m.type === "count") { $("cnt").textContent = m.n; setSt("📸 جاهز… " + m.n, "ok"); }
   else if (m.type === "shot") { $("cnt").textContent = ""; flash(); setSt("✓ اتصورت! 🎉", "ok"); buzz(); shootBusy(false); }
   else if (m.type === "busy") { setSt("⚠️ " + (m.why || "الـ booth مش جاهز"), "bad"); shootBusy(false); }
@@ -283,7 +454,7 @@ async function pumpQueue() {
   while (sendQ.length) {
     const it = sendQ.shift(); mark(it, "");
     try {
-      const r = await fetch(`/snap/${room}`, { method: "POST", body: it.blob });
+      const r = await fetch(`/snap/${room}`, { method: "POST", body: it.blob, headers: { "x-slot": slotN } });
       if (!r.ok) throw new Error("HTTP " + r.status);
       const j = await r.json();
       mark(it, "ok"); $("sentN").textContent = ++sentCount; flash(); buzz();
@@ -311,12 +482,15 @@ function onState(peer, live) {                                     // one place 
   if (!live()) return;
   const st = peer.connectionState;
   ready = st === "connected"; $("shoot").disabled = !ready; $("cdTog").disabled = !ready;
-  if (st === "connected") { setSt("✓ متصل — دوس 📸 صوّر", "ok"); $("ans").classList.remove("show"); }
+  if (st === "connected") { send({ type: "mine?" }); setSt("✓ متصل — دوس 📸 صوّر", "ok"); $("ans").classList.remove("show"); }
   else if (st === "failed") {
     if (P2P) setSt("الاتصال فشل — تأكد إن الاتنين على نفس الـ Wi-Fi، وامسح QR اللاب من الأول", "bad");
     else { setSt("الاتصال فشل — تأكد إن الاتنين على نفس الـ Wi-Fi", "bad"); setTimeout(() => live() && offer(), 2500); }
   }
-  else if (st === "disconnected") setSt("الاتصال اتقطع… بحاول", "bad");
+  else if (st === "disconnected") {
+    setSt("الاتصال اتقطع… بحاول", "bad");
+    if (!P2P) setTimeout(() => live() && peer.connectionState !== "connected" && offer(), 5000);   // usually it heals by itself in a second or two
+  }
   else if (!(P2P && st === "new")) setSt("بوصّل…");
 }
 async function setBitrate(peer) {                                   // LAN has plenty of room: ask for a high bitrate
@@ -332,8 +506,8 @@ async function start() {
   $("go").disabled = true; setSt("بفتح الكاميرا…");
   try { stream = await getStream(); }
   catch (e) { setSt("مقدرتش أفتح الكاميرا: " + (e.message || e.name), "bad"); $("go").disabled = false; return; }
-  noteFacing();
-  $("pv").srcObject = stream; $("over").style.display = "none"; $("flip").disabled = false; refreshLensBtn();
+  noteFacing(); watchTrack();
+  $("pv").srcObject = stream; $("over").style.display = "none"; paintGuide(); $("flip").disabled = false; refreshLensBtn();
   lockScreen();
   if (P2P) connectP2P().catch(e => { console.error(e); setSt("حصل خطأ في الربط: " + (e.message || e), "bad"); });
   else connectSignal();
@@ -385,19 +559,26 @@ async function connectP2P() {
 
 // =============== fast mode: relay through lan-server.js ===============
 function connectSignal() {
-  setSt("بتواصل مع الـ booth…");
-  es = new EventSource(`/sig/${room}/phone`);
-  es.onopen = () => offer();                                      // (also runs again after a dropped connection)
+  setSt(slotN !== "1" ? `📱 موبايل ${slotN} — بتواصل مع الـ booth…` : "بتواصل مع الـ booth…");
+  es = new EventSource(`/sig/${room}/${ROLE}`);
+  es.onopen = () => reconnectCheck();                             // (also runs again after a dropped signalling connection)
   es.onerror = () => setSt("الاتصال بالـ Mac اتقطع — بحاول تاني…", "bad");
   es.onmessage = async ev => {
     const m = JSON.parse(ev.data);
     try {
-      if (m.type === "peer-joined" && m.role === "booth") offer();          // the booth page was (re)opened
+      if (m.type === "peer-joined" && m.role === "booth") reconnectCheck();   // the booth page was (re)opened
+      else if (m.type === "pong") { pongAt = Date.now(); }
       else if (m.type === "answer" && m.sid === sid) await pc.setRemoteDescription(m.sdp);
       else if (m.type === "ice" && m.sid === sid) await pc.addIceCandidate(m.candidate);
       else onBoothMsg(m);
     } catch (e) { console.warn(e); }
   };
+}
+let pongAt = 0;
+function reconnectCheck() {                                      // a flaky signalling link must not restart a video call that is still alive
+  if (!pc || pc.connectionState !== "connected") return offer();
+  const t0 = Date.now(); post({ type: "ping" });
+  setTimeout(() => { if (pongAt < t0) offer(); }, 2500);          // the booth did not answer: it was reloaded, so start over
 }
 async function offer() {
   if (!stream) return;
@@ -431,7 +612,7 @@ async function swapStream(prevFacing, prevLens) {                               
     const s0 = pc?.getSenders().find(s => s.track?.kind === "video"); if (s0) await s0.replaceTrack(stream.getVideoTracks()[0]).catch(() => {});
     throw e;
   }
-  noteFacing();
+  noteFacing(); watchTrack();
   $("pv").srcObject = stream; reportCaps();
   const sender = pc?.getSenders().find(s => s.track?.kind === "video");
   if (sender) await sender.replaceTrack(stream.getVideoTracks()[0]);

@@ -53,6 +53,7 @@
   .th img { width:100%; display:block; border-radius:6px; }
   .th .x { position:absolute; top:6px; inset-inline-start:6px; width:24px; height:24px; padding:0; border-radius:50%; background:#000a; color:#fff; font-size:11px; line-height:24px; opacity:0; transition:opacity .15s; }
   .th:hover .x { opacity:1; }
+  .th .by { position:absolute; top:6px; inset-inline-end:6px; background:var(--acc); color:#fff; border-radius:99px; padding:1px 8px; font-size:12px; font-weight:700; }
   .th .pb { position:absolute; bottom:6px; inset-inline-start:6px; background:#fff; border-radius:99px; padding:1px 6px; font-size:12px; box-shadow:0 2px 6px #0004; }
   .th { grid-column:span var(--ts,2); grid-row:span var(--ts,2); }
   .th img { height:100%; object-fit:cover; }
@@ -262,6 +263,7 @@
       <div class="logoRow"><span>شمال الصورة</span><input type="file" accept="image/*" data-logo="left"></div>
       <div class="logoRow"><span>يمين الصورة</span><input type="file" accept="image/*" data-logo="right"></div>
       <div class="logoRow"><span>نص الكولاج</span><input type="file" accept="image/*" data-logo="center"></div>
+      <div class="hint">لو ما رفعتش لوجو لنص الكولاج، بيستخدم لوجو «شمال الصورة».</div>
       <button id="logoReset" style="margin-top:8px">رجّع اللوجوهات الأصلية</button>
     </div>
     <div class="grp">
@@ -357,6 +359,7 @@
       <button data-pmode="p2p">من غير سيرفر (QR مرتين)</button>
       <button data-pmode="lan">سريع (السيرفر المحلي)</button>
     </div>
+    <div class="ptabs m-lan" id="pqSlots"><button data-slot="1">موبايل ١</button><button data-slot="2">موبايل ٢</button><button data-slot="3">موبايل ٣</button></div>
     <div id="pqCode"></div>
     <ol class="steps m-p2p">
       <li>الموبايل والـ Mac على <b>نفس الـ Wi-Fi</b> (والموبايل معاه نت عشان يفتح الصفحة).</li>
@@ -577,7 +580,9 @@ const logos = { left: new Image(), right: new Image(), center: new Image() };
 const logoA = logos.left, logoB = logos.right, logoC = logos.center;   // A = top-left, B = top-right, C = collage center
 let savedLogos = {};
 try { savedLogos = JSON.parse(localStorage.getItem("booth.logos") || "{}"); } catch {}
-const logoSrc = slot => savedLogos[slot] || CONFIG.logos?.[slot] || (slot === "center" ? logoSrc("left") : "");
+const logoSrc = slot => slot === "center"                     // the collage logo follows the top-left logo (an uploaded left logo included), unless a collage logo was uploaded on purpose
+  ? (savedLogos.center || savedLogos.left || CONFIG.logos?.center || logoSrc("left"))
+  : (savedLogos[slot] || CONFIG.logos?.[slot] || "");
 function applyLogo(slot) {
   const src = logoSrc(slot), im = logos[slot];
   im.onload = () => { if (prefs.colorFrom === slot) applyColorPref(); else if (!running) renderCard(lctx, LIVE_SCALE); };
@@ -599,7 +604,7 @@ async function fileToLogo(file) {                       // downscale to <=800px 
 document.querySelectorAll("[data-logo]").forEach(inp => inp.onchange = async () => {
   const f = inp.files[0]; if (!f) return;
   try {
-    const slot = inp.dataset.logo; savedLogos[slot] = await fileToLogo(f);
+    const slot = inp.dataset.logo; savedLogos[slot] = await fileToLogo(f); if (slot === "left") delete savedLogos.center;   // a new left logo is also the collage logo
     try { localStorage.setItem("booth.logos", JSON.stringify(savedLogos)); } catch {}
     applyLogo(slot); if (slot === "left") applyLogo("center");
   } catch (e) { console.error(e); setStatus("اللوجو ده مش اتفتح"); }
@@ -695,7 +700,8 @@ function computeMask() {
 
 // ---- split cards: the window holds 2, 3 or 4 shots taken one after another ----
 const SPLITS = { "1": 1, "2": 2, "3s": 3, "3t": 3, "3b": 3, "4g": 4 };
-const splitKey = () => SPLITS[prefs.split] ? prefs.split : "1";
+let splitOv = null;                                       // set only while a phone-2/3 shot is drawn: that phone has its own split choice
+const splitKey = () => { const k = splitOv ?? prefs.split; return SPLITS[k] ? k : "1"; };
 let shots = [], shotS = 1, forceSingle = false;        // shots = finished cells of the card being shot (canvases)
 const multiOn = () => SPLITS[splitKey()] > 1 && !forceSingle;
 function cellRectsFor(k, x, y, w, h, G = 18) {          // [x, y, w, h] of every cell inside a window
@@ -719,8 +725,12 @@ function drawCells(ctx) {
   ctx.fillStyle = "#fff"; ctx.fillRect(AX, AY, AW, AH);
   cellRects().forEach(([x, y, w, h], i) => {
     if (shots[i]) ctx.drawImage(shots[i], x, y, w, h);
-    else if (srcW()) drawCover(ctx, srcEl(), srcW(), srcH(), x, y, w, h, !still && isMirror());
-    else { ctx.fillStyle = mix(BRAND, "#ffffff", 0.88); ctx.fillRect(x, y, w, h); }
+    else if (i === shots.length && srcW()) drawCover(ctx, srcEl(), srcW(), srcH(), x, y, w, h, !still && isMirror());    // only the NEXT cell is live
+    else {                                                                          // the cells still waiting show their number
+      ctx.fillStyle = mix(BRAND, "#ffffff", 0.88); ctx.fillRect(x, y, w, h);
+      ctx.save(); ctx.fillStyle = mix(BRAND, "#ffffff", 0.55); ctx.font = `800 ${Math.round(Math.min(w, h) * 0.45)}px -apple-system, 'SF Arabic', sans-serif`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(String(i + 1), x + w / 2, y + h / 2); ctx.restore();
+    }
   });
 }
 
@@ -808,11 +818,14 @@ const countOn = () => prefs.countOn !== false;
 const glyph = k => `<svg width="24" height="34" viewBox="0 0 24 34"><rect x="1" y="1" width="22" height="32" rx="3" fill="none" stroke="currentColor" opacity=".4"/>${cellRectsFor(k, 3, 3, 18, 28, 2).map(r => `<rect x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}" rx="1.2" fill="currentColor"/>`).join("")}</svg>`;
 const SPLIT_NAMES = { "1": "صورة واحدة", "2": "٢ لقطة", "3s": "٣ فوق بعض", "3t": "٣ — الفوق مقسوم", "3b": "٣ — التحت مقسوم", "4g": "٤ لقطات ٢×٢" };
 $("splitBtns").innerHTML = Object.keys(SPLITS).map(k => `<button class="mb" data-k="${k}" title="${SPLIT_NAMES[k]}">${glyph(k)}</button>`).join("");
+// what a phone needs to draw its on-screen guide: the split key, which cell is next (i) and every cell's width/height ratio (ar)
+const stateFor = (key, i, count) => { const k = SPLITS[key] ? key : "1"; const R = cellRectsFor(k, AX, AY, AW, AH);
+  return { type: "state", split: k, count, i, card: +(AW / AH).toFixed(4), cells: R.map(([x, y, w, h]) => [(x - AX) / AW, (y - AY) / AH, w / AW, h / AH].map(v => +v.toFixed(4))) }; };
 function syncModeUi() {                                    // chips under the card, the settings box and the phone all show the same state
   document.querySelectorAll("#splitBtns .mb").forEach(b => b.classList.toggle("on", b.dataset.k === splitKey()));
   $("splitSel").value = splitKey(); $("cdTog").classList.toggle("on", countOn());
   $("cdTog").textContent = countOn() ? "⏱ عد تنازلي" : "⏱ من غير عد";
-  phoneNotify({ type: "state", split: splitKey(), count: countOn() });
+  phoneNotify(stateFor(splitKey(), shots.length, countOn()));
 }
 function setSplit(k) { if (!SPLITS[k]) return; prefs.split = k; savePrefs(); shots = []; syncModeUi(); if (!running) renderCard(lctx, LIVE_SCALE); }
 function setCountOn(v) { prefs.countOn = !!v; savePrefs(); syncModeUi(); }
@@ -882,7 +895,7 @@ function phoneRoom() {
   return r;
 }
 const setPhoneStatus = (t, ok) => { const e = $("pqStatus"); e.textContent = t; e.classList.toggle("ok", !!ok); };
-const phoneSend = m => fetch(`/sig/${phone.room}/booth`, { method: "POST", body: JSON.stringify(m) }).catch(() => {});
+const phoneSend = m => fetch(`/sig/${phone.room}/booth`, { method: "POST", body: JSON.stringify({ to: "phone", ...m }) }).catch(() => {});
 const phoneNotify = m => {                                                 // only talk to a phone that is really there
   if (phone.pc?.connectionState !== "connected") return;
   if (phone.dc?.readyState === "open") phone.dc.send(JSON.stringify(m)); else phoneSend(m);
@@ -892,13 +905,109 @@ function connectPhoneSignal() {
   if (phone.es) return;
   phone.room = phoneRoom();
   phone.es = new EventSource(`/sig/${phone.room}/booth`);
-  phone.es.onmessage = ev => { const m = JSON.parse(ev.data); phone.chain = phone.chain.then(() => onPhoneMsg(m)).catch(e => console.warn("phone msg", e)); };
+  phone.es.onmessage = ev => {
+    const m = JSON.parse(ev.data), who = m.from || (String(m.type).startsWith("peer-") ? m.role : "phone");
+    if (EXTRA_ROLES.includes(who)) { extraMsg(who, m).catch(e => console.warn("extra phone msg", e)); return; }          // phone 2 / 3
+    phone.chain = phone.chain.then(() => onPhoneMsg(m)).catch(e => console.warn("phone msg", e));
+  };
+}
+// ---- extra phones (2 and 3): more shooters through lan-server.js. Each one has its own link/QR, its own countdown and makes its own finished card, all on the same board ----
+const EXTRA_ROLES = ["phone2", "phone3"], extras = {};      // role -> { pc, video, facing, busy, sid }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const slotName = role => "موبايل " + role.slice(5);
+const extraSend = (role, m) => fetch(`/sig/${phone.room}/booth`, { method: "POST", body: JSON.stringify({ ...m, to: role }) }).catch(() => {});
+const extraNotify = (role, m) => { if (extras[role]?.pc?.connectionState === "connected") extraSend(role, m); };
+async function extraMsg(role, m) {
+  const e = extras[role] ||= { role, pc: null, video: null, facing: "user", busy: false, sid: "", split: "1", count: false, shots: [], shotS: 1 };
+  if (m.type === "peer-left") { setStatus("📱 " + slotName(role) + " اتفصل"); return; }
+  if (m.type === "peer-joined") return;
+  if (m.type === "offer") {
+    try { e.pc?.close(); } catch {}
+    e.sid = m.sid;
+    if (!e.video) { const v = e.video = document.createElement("video"); v.muted = true; v.playsInline = true; v.autoplay = true; v.style.cssText = "position:fixed;left:-9999px;width:2px;height:2px;opacity:0;pointer-events:none"; document.body.appendChild(v); }
+    const pc = e.pc = new RTCPeerConnection({ iceServers: [] });
+    pc.onicecandidate = ev => { if (ev.candidate) extraSend(role, { type: "ice", sid: m.sid, candidate: ev.candidate }); };
+    pc.onconnectionstatechange = () => {
+      if (e.pc !== pc) return;
+      updateMulti();
+      if (pc.connectionState === "connected") { setStatus("📱 " + slotName(role) + " اتوصّل ✓"); extraNotify(role, stateFor(e.split, e.shots.length, e.count)); sendMine(role); }
+      else if (pc.connectionState === "failed" || pc.connectionState === "disconnected") setStatus("📱 " + slotName(role) + " الاتصال اتقطع…");
+      if ($("pq").classList.contains("open")) slotStatus();
+    };
+    pc.ontrack = ev => { if (ev.track.kind === "video") { e.video.srcObject = ev.streams[0] || new MediaStream([ev.track]); e.video.play().catch(() => {}); } };
+    await pc.setRemoteDescription(m.sdp);
+    await pc.setLocalDescription(await pc.createAnswer());
+    await extraSend(role, { type: "answer", sid: m.sid, sdp: pc.localDescription });
+  } else if (m.type === "ice" && m.sid === e.sid && e.pc) { try { await e.pc.addIceCandidate(m.candidate); } catch {} }
+  else if (m.type === "hello") { e.facing = m.facing || "user"; extraNotify(role, stateFor(e.split, e.shots.length, e.count)); sendMine(role); }
+  else if (m.type === "del") phoneDelete(role, m.id);
+  else if (m.type === "mine?") sendMine(role);
+  else if (m.type === "snap") takeNativeShot(m.id, "م" + role.slice(5));
+  else if (m.type === "ping") extraNotify(role, { type: "pong" });
+  else if (m.type === "countdown") e.count = !!m.on;                      // each phone keeps its own split + countdown: nothing here touches the booth or the other phones
+  else if (m.type === "split") { if (SPLITS[m.key] && !e.busy) { e.split = m.key; e.shots = []; } extraNotify(role, stateFor(e.split, e.shots.length, e.count)); }
+  else if (m.type === "shoot") extraShoot(role, !!m.instant).catch(err => console.warn("extra shoot", err));
+}
+async function extraShoot(role, instant) {                  // this phone's own countdown + split choice, then a finished card made from its picture
+  const e = extras[role], v = e?.video;
+  if (!running) return extraNotify(role, { type: "busy", why: "شغّل الكاميرا في الـ booth الأول" });
+  if (!v?.videoWidth) return extraNotify(role, { type: "busy", why: "صورة الموبايل لسه ما وصلتش" });
+  if (e.busy) return extraNotify(role, { type: "busy", why: "الموبايل ده بيصوّر دلوقتي" });
+  e.busy = true;
+  const key = SPLITS[e.split] ? e.split : "1", n = SPLITS[key], quick = instant || !e.count;
+  try {
+    do {
+      for (let k = quick ? 0 : COUNT_FROM; k > 0; k--) { extraNotify(role, { type: "count", n: k }); await sleep(1000); }
+      const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight;
+      const x = c.getContext("2d"), mir = prefs.mirrorBy?.["phone:" + e.facing] ?? (e.facing !== "environment");
+      if (mir) { x.translate(c.width, 0); x.scale(-1, 1); }
+      x.drawImage(v, 0, 0); c.by = "م" + role.slice(5);
+      const keep = { shots, shotS, forceSingle };                                // the booth's own half-finished split card must survive
+      splitOv = key; shots = e.shots; shotS = e.shotS; forceSingle = false; still = c;
+      const done = capture();                                                     // draws synchronously, then saves: put the booth's state back right away
+      e.shots = shots; e.shotS = shotS; splitOv = null; still = null; ({ shots, shotS, forceSingle } = keep);
+      extraNotify(role, stateFor(key, e.shots.length, e.count));
+      const more = await done;
+      if (more === false && !quick) await sleep(1500); else break;
+    } while (true);
+  } catch (err) { splitOv = null; still = null; e.shots = []; console.warn("extra shot", err); }
+  finally { e.busy = false; extraNotify(role, { type: "shot" }); }
+}
+// ---- each phone sees (and may delete) only the photos it shot: the board tags every card with م1 / م2 / م3 ----
+let curBy = "";                                                            // who pressed the shutter of the shot that is running now (phone 1; phones 2/3 set still.by)
+const roleOfBy = by => by === "م1" ? "phone" : by === "م2" ? "phone2" : by === "م3" ? "phone3" : "";
+const byOfRole = role => role === "phone" ? "م1" : "م" + String(role).slice(5);
+const toRole = (role, m) => role === "phone" ? phoneNotify(m) : extraNotify(role, m);
+const notifyOwner = (p, m) => { const r = roleOfBy(p?.by); if (r) toRole(r, m); };
+function sendMine(role) {                                                  // on (re)connect: the phone's own photos, newest first
+  const by = byOfRole(role);
+  toRole(role, { type: "mine", list: photos.filter(p => p.by === by && p.token).reverse().map(p => ({ id: p.id, token: p.token })) });
+}
+function phoneDelete(role, id) {                                           // a phone deletes one of ITS photos (never somebody else's)
+  const i = photos.findIndex(p => p.id === id);
+  if (i < 0 || photos[i].by !== byOfRole(role)) return;
+  deletePhoto(i);
+}
+// two or more phones connected: hand gestures off (a hand in one phone must not delete or shoot someone else's photo); restored when back to one
+let multiLock = false, gestWas = true;
+const connectedPhones = () => (phone.pc?.connectionState === "connected" ? 1 : 0) + EXTRA_ROLES.filter(r => extras[r]?.pc?.connectionState === "connected").length;
+function updateMulti() {
+  const n = connectedPhones(), g = $("gestOn");
+  if (n >= 2 && !multiLock) {
+    multiLock = true; gestWas = g.checked; g.checked = false; g.disabled = true; okSince = delSince = 0; $("bar").style.width = 0;
+    setStatus("📱📱 فيه " + n + " موبايلات متصلة — الإيماءات اتقفلت عشان ما نمسحش صورة بالغلط");
+  } else if (n < 2 && multiLock) {
+    multiLock = false; g.disabled = false; g.checked = gestWas; setStatus(gestWas ? "رجعت الإيماءات 👌" : "فيه موبايل واحد متصل");
+  }
 }
 async function onPhoneMsg(m) {
+  if (m.type === "ping") { phoneNotify({ type: "pong" }); return; }               // the phone asks if we are still there after its signalling link blinked
   if (m.type === "split") { if (!counting) setSplit(m.key); return; }
   if (m.type === "countdown") { setCountOn(m.on); return; }
+  if (m.type === "del") { phoneDelete("phone", m.id); return; }
+  if (m.type === "mine?") { sendMine("phone"); return; }
   if (m.type === "hello") {                                                   // the phone switched selfie <-> back camera, or was turned sideways
-    syncModeUi();                                                             // tell the phone the current split / countdown choice
+    syncModeUi(); sendMine("phone");                                                             // tell the phone the current split / countdown choice
     const was = phone.facing; phone.facing = m.facing || "user"; phoneFacingNow = phone.facing;
     if (prefs.camId === "phone") {
       $("mirror").checked = isMirror();                                         // selfie = mirrored, back camera = not (each remembers its own choice)
@@ -912,7 +1021,7 @@ async function onPhoneMsg(m) {
   if (m.type === "shoot") {                                                   // the phone's shutter button
     if (!running) phoneNotify({ type: "busy", why: "شغّل الكاميرا في الـ booth الأول" });
     else if (counting) phoneNotify({ type: "busy", why: "الـ booth بيصوّر دلوقتي" });
-    else startCountdown(!!m.instant || !countOn());
+    else { curBy = "م1"; startCountdown(!!m.instant || !countOn()); }
     return;
   }
   if (m.type === "peer-left" && m.role === "phone") { setPhoneStatus("الموبايل اتفصل — افتح اللينك تاني", false); return; }
@@ -924,7 +1033,8 @@ async function onPhoneMsg(m) {
     pc.onicecandidate = e => { if (e.candidate) phoneSend({ type: "ice", sid: m.sid, candidate: e.candidate }); };
     pc.onconnectionstatechange = () => {
       if (phone.pc !== pc) return;
-      if (pc.connectionState === "connected") { setPhoneStatus("✓ الموبايل متصل", true); updateZoomUi(); syncModeUi(); }
+      updateMulti();
+      if (pc.connectionState === "connected") { setPhoneStatus("✓ الموبايل متصل", true); updateZoomUi(); syncModeUi(); sendMine("phone"); }
       else if (pc.connectionState === "failed" || pc.connectionState === "disconnected") setPhoneStatus("الاتصال بالموبايل اتقطع…", false);
     };
     pc.ontrack = ev => { if (ev.track.kind === "video") onPhoneStream(ev.streams[0] || new MediaStream([ev.track])); };
@@ -936,13 +1046,13 @@ async function onPhoneMsg(m) {
   }
 }
 // a photo taken with the phone's own camera app arrives as a JPEG: it goes into the same frame as a live shot
-async function takeNativeShot(id) {
+async function takeNativeShot(id, by = "م1") {
   try {
     const r = await fetch(`/snap/${phone.room}/${id}`); if (!r.ok) throw new Error("HTTP " + r.status);
     const bmp = await createImageBitmap(await r.blob(), { imageOrientation: "from-image" }), k = Math.min(1, 3600 / Math.max(bmp.width, bmp.height));
     const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
-    still = c; const done = capture(); still = null; await done;      // capture() draws synchronously, then saves
+    c.by = by; still = c; const done = capture(); still = null; await done;      // capture() draws synchronously, then saves
     setStatus("📷 صورة من كاميرا الموبايل الأصلية اتضافت");
   } catch (e) { still = null; console.warn("native shot", e); setStatus("⚠️ مقدرتش آخد الصورة من الموبايل"); }
 }
@@ -1096,10 +1206,17 @@ let lanPc = null;
 function startLan() {
   stopP2PScan();
   connectPhoneSignal();
-  const url = `https://${lan.ip}:${lan.httpsPort}/phone.html?room=${phone.room}`;
+  const url = `https://${lan.ip}:${lan.httpsPort}/phone.html?room=${phone.room}` + (pqSlot > 1 ? `&slot=${pqSlot}` : "");
   drawQR(url, "M"); $("pqUrl").textContent = url;
-  setPhoneStatus(phone.stream ? "✓ الموبايل متصل" : "⏳ مستني الموبايل…", !!phone.stream);
+  document.querySelectorAll("#pqSlots [data-slot]").forEach(b => b.classList.toggle("on", +b.dataset.slot === pqSlot));
+  slotStatus();
 }
+let pqSlot = 1;
+function slotStatus() {                                       // is the phone that owns the QR on screen connected?
+  const on = pqSlot === 1 ? !!phone.stream && phone.pc?.connectionState === "connected" : extras["phone" + pqSlot]?.pc?.connectionState === "connected";
+  setPhoneStatus(on ? `✓ موبايل ${pqSlot} متصل` : `⏳ مستني موبايل ${pqSlot}…`, on);
+}
+document.querySelectorAll("#pqSlots [data-slot]").forEach(b => b.onclick = () => { pqSlot = +b.dataset.slot; startLan(); });
 function setPhoneMode(mode) {
   $("pq").dataset.mode = mode;
   document.querySelectorAll("#pqTabs [data-pmode]").forEach(b => b.classList.toggle("on", b.dataset.pmode === mode));
@@ -1210,7 +1327,7 @@ function loop() {
 
 function startCountdown(instant = false) {            // instant: no 3-2-1 (countdown toggled off). A split card repeats it for every cell, unless the countdown is off: then each press takes one cell. Hand gestures always count down.
   counting = true; $("bar").style.width = 0;
-  const finish = () => { counting = false; cooldownUntil = performance.now() + COOLDOWN_MS; phoneNotify({ type: "shot" }); };
+  const finish = () => { curBy = ""; counting = false; cooldownUntil = performance.now() + COOLDOWN_MS; phoneNotify({ type: "shot" }); };
   const run = () => {
     let n = instant ? 0 : COUNT_FROM;
     const tick = () => {
@@ -1246,37 +1363,38 @@ function autoScale() {
   return r >= 1.6 ? 2 : r >= 1.25 ? 1.5 : 1;
 }
 async function captureShot() {                                         // one cell of a split card; the last one saves the whole card
+  const by = still?.by || curBy;
   const R = cellRects(), n = R.length, i = shots.length;
   if (!i) {                                                            // sharpness for the whole card: from the widest cell
     shotS = prefs.outScale === 1 || prefs.outScale === 2 ? prefs.outScale : Math.max(...R.map(([, , w, h]) => { const r = 1 / Math.max(w / srcW(), h / srcH()); return r >= 1.6 ? 2 : r >= 1.25 ? 1.5 : 1; }));
   }
   const [, , w, h] = R[i], c = document.createElement("canvas"); c.width = Math.round(w * shotS); c.height = Math.round(h * shotS);
   drawCover(c.getContext("2d"), srcEl(), srcW(), srcH(), 0, 0, c.width, c.height, !still && isMirror());
-  shots.push(c);
+  shots.push(c); if (splitOv == null) syncModeUi();
   const f = $("flash"); f.style.transition = "none"; f.style.opacity = .6;
   requestAnimationFrame(() => { f.style.transition = "opacity .4s"; f.style.opacity = 0; });
   if (shots.length < n) { setStatus(`📸 لقطة ${shots.length} من ${n} ✓` + (countOn() ? "" : " — دوس تاني للي بعدها")); return false; }
   const S = shotS, cv = document.createElement("canvas"); cv.width = W * S; cv.height = H * S;
-  renderCard(cv.getContext("2d"), S, false); shots = [];
+  renderCard(cv.getContext("2d"), S, false); shots = []; if (splitOv == null) syncModeUi();
   const blob = await new Promise(r => framePrint(cv, prefs.useFrame && frameState === "ok", S).toBlob(r, "image/jpeg", 0.92));
-  addPhoto(blob); render(); setStatus("📸 تم التصوير!");
+  addPhoto(blob, by || undefined); render(); setStatus("📸 تم التصوير!");
   return true;
 }
 async function capture() {
   if (multiOn()) return captureShot();
   const S = autoScale();                                              // saved size 1268x1868 x S
-  const c = document.createElement("canvas"); c.width = W * S; c.height = H * S;
+  const c = document.createElement("canvas"); c.width = W * S; c.height = H * S; const by = still?.by || curBy;
   renderCard(c.getContext("2d"), S, false);
   const blob = await new Promise(r => framePrint(c, prefs.useFrame && frameState === "ok", S).toBlob(r, "image/jpeg", 0.92));
-  addPhoto(blob);
+  addPhoto(blob, by);
   const f = $("flash"); f.style.transition = "none"; f.style.opacity = .6;
   requestAnimationFrame(() => { f.style.transition = "opacity .4s"; f.style.opacity = 0; });
   render(); setStatus("📸 تم التصوير!");
 }
-function addPhoto(blob) {                                             // a finished card (JPEG) -> the board, the browser's storage, the folder copy, the QR share and the face index
-  const rec = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 6), ts: Date.now(), blob, token: rndStr(20) };
-  photos.push({ id: rec.id, ts: rec.ts, url: URL.createObjectURL(blob), token: rec.token }); sel = photos.length - 1; justAdded = sel;
-  dbPut(rec); saveToFolder(rec); { const p = photos[sel]; uploadShare(p).then(ok => ok && queueIndex(p)); }
+function addPhoto(blob, by) {                                             // a finished card (JPEG) -> the board, the browser's storage, the folder copy, the QR share and the face index
+  const rec = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 6), ts: Date.now(), blob, token: rndStr(20), by };
+  photos.push({ id: rec.id, ts: rec.ts, url: URL.createObjectURL(blob), token: rec.token, by }); sel = photos.length - 1; justAdded = sel;
+  dbPut(rec); saveToFolder(rec); { const p = photos[sel]; uploadShare(p).then(ok => { if (ok) { queueIndex(p); notifyOwner(p, { type: "photo", id: p.id, token: p.token }); } }); }
 }
 // ---- the admin adds photos from this computer: "framed" puts each one in the frame like a shot, "as is" adds finished cards untouched ----
 async function importFiles(files, framed) {
@@ -1314,7 +1432,7 @@ function deletePhoto(i) {
   if (pending.has(i)) return; pending.add(i);
   document.querySelector(`#board [data-i="${i}"]`)?.classList.add("gone");
   setTimeout(() => {
-    pending.delete(i); const [gone] = photos.splice(i, 1); URL.revokeObjectURL(gone.url); dbDel(gone.id); dropShare(gone);
+    pending.delete(i); const [gone] = photos.splice(i, 1); URL.revokeObjectURL(gone.url); dbDel(gone.id); dropShare(gone); notifyOwner(gone, { type: "gone", id: gone.id });
     if (sel === i) sel = Math.min(i, photos.length - 1); else if (sel > i) sel--;
     render();
   }, 350);
@@ -1337,8 +1455,9 @@ function render() {
   $("empty").style.display = photos.length ? "none" : "flex";
   $("clearAll").style.display = $("collageBtn3").style.display = photos.length ? "inline-block" : "none";
   if (!photos.length) closeLB(); else if ($("lb").classList.contains("open") && lbMode === "photo") { lbUrl = photos[sel].url; $("latest").src = lbUrl; showShare(); refreshPromoUi(); }
+  const multiBy = photos.some(p => p.by && p.by !== "م1");     // the م1 tag only matters once other phones took photos too
   $("board").innerHTML = photos.map((p, i) =>
-    `<div class="th${i === justAdded ? " new" : ""}${i === photos.length - 1 ? " last" : ""}" data-i="${i}" style="--r:${rot(i)}deg"><img src="${p.url}">${promoIds.has(p.token) ? '<span class="pb" title="في الدعاية">⭐</span>' : ""}<button class="x" data-x="${i}" title="مسح">✕</button></div>`).reverse().join("");
+    `<div class="th${i === justAdded ? " new" : ""}${i === photos.length - 1 ? " last" : ""}" data-i="${i}" style="--r:${rot(i)}deg"><img src="${p.url}">${p.by && (p.by !== "م1" || multiBy) ? `<span class="by">${p.by}</span>` : ""}${promoIds.has(p.token) ? '<span class="pb" title="في الدعاية">⭐</span>' : ""}<button class="x" data-x="${i}" title="مسح">✕</button></div>`).reverse().join("");
   justAdded = -1;
 }
 
@@ -1878,7 +1997,7 @@ $("shareBtn").onclick = async () => {                                   // syste
 };
 $("dl").onclick = () => { if (!lbUrl) return; const a = document.createElement("a"); a.href = lbUrl; a.download = lbName; a.click(); };
 $("delSel").onclick = () => { deletePhoto(sel); closeLB(); };
-$("clearAll").onclick = () => { if (photos.length && confirm(`مسح كل الصور (${photos.length})؟`)) { photos.forEach(p => { URL.revokeObjectURL(p.url); dropShare(p); }); photos.length = 0; sel = -1; dbClear(); render(); setStatus("🗑️ اتمسحوا كلهم"); } };
+$("clearAll").onclick = () => { if (photos.length && confirm(`مسح كل الصور (${photos.length})؟`)) { photos.forEach(p => { URL.revokeObjectURL(p.url); dropShare(p); notifyOwner(p, { type: "gone", id: p.id }); }); photos.length = 0; sel = -1; dbClear(); render(); setStatus("🗑️ اتمسحوا كلهم"); } };
 $("gestDel").checked = prefs.gestDel !== false; $("gestDelLock").checked = prefs.gestDelLock !== false;
 $("gestDel").onchange = () => { prefs.gestDel = $("gestDel").checked; savePrefs(); delSince = 0; setStatus(prefs.gestDel ? "المسح بالإيماءة شغّال 👎" : "المسح بالإيماءة اتقفل"); };
 $("gestDelLock").onchange = () => { prefs.gestDelLock = $("gestDelLock").checked; savePrefs(); };
@@ -1933,7 +2052,7 @@ $("pickDir").onclick = async () => {
     navigator.storage?.persist?.();
     if (hasPicker) { dirHandle = (await idb("kv", "readonly", s => s.get("dir"))) || null; if (dirHandle) $("dirName").textContent = "📁 " + dirHandle.name; }
     const recs = (await dbAll()).sort((a, b) => a.ts - b.ts);
-    for (const r of recs) photos.push({ id: r.id, ts: r.ts, url: URL.createObjectURL(r.blob), token: r.token, indexed: r.indexed, faceCount: r.faceCount });
+    for (const r of recs) photos.push({ id: r.id, ts: r.ts, url: URL.createObjectURL(r.blob), token: r.token, indexed: r.indexed, faceCount: r.faceCount, by: r.by });
     sel = photos.length - 1; render(); indexAll();
     if (recs.length) setStatus(`رجّعت ${recs.length} صورة محفوظة`);
   } catch (e) { console.warn("storage unavailable", e); }
