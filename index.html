@@ -39,7 +39,9 @@
   #status { width:fit-content; max-width:100%; margin:0 auto; background:var(--fg); color:#fff; padding:8px 16px; border-radius:12px; font-size:14px; display:flex; gap:10px; text-align:center; }
   /* with a ready-made frame the card is the frame itself: no white box around it, a soft shadow follows its outline */
   .stage.framed { background:transparent; border:0; box-shadow:none; overflow:visible; border-radius:0; }
-  .stage.framed #live { filter:drop-shadow(0 14px 26px color-mix(in srgb, var(--acc) 32%, transparent)); }
+  .stage.framed::before { content:""; position:absolute; inset:-18px; background:var(--paper,#ffffff); border-radius:16px; box-shadow:0 2px 14px rgba(30,45,70,.10); pointer-events:none; }   /* the same plain white paper the saved photo sits on */
+  .stage.framed #count, .stage.framed #flash { z-index:2; }
+  .stage.framed #live { z-index:1; filter:drop-shadow(0 2px 8px rgba(20,35,60,.50)); }
 
   /* photo board */
   .boardwrap { position:relative; height:max(480px, var(--H)); display:flex; flex-direction:column; border-radius:18px; border:1px solid var(--line); overflow:hidden;
@@ -50,7 +52,7 @@
   #empty { position:absolute; inset:60px 0 0; display:flex; align-items:center; justify-content:center; color:var(--mut); font-size:17px; pointer-events:none; }
   .th { position:relative; cursor:pointer; transform:rotate(var(--r,0deg)); transition:transform .2s; }
   .th:hover { transform:rotate(0) scale(1.05); z-index:2; }
-  .th img { width:100%; display:block; border-radius:6px; }
+  .th img { width:100%; display:block; border-radius:6px; box-shadow:0 5px 14px rgba(30,45,70,.16), 0 1px 3px rgba(30,45,70,.12); outline:1px solid rgba(30,45,70,.06); }   /* the white paper stands out from the board */
   .th .x { position:absolute; top:6px; inset-inline-start:6px; width:24px; height:24px; padding:0; border-radius:50%; background:#000a; color:#fff; font-size:11px; line-height:24px; opacity:0; transition:opacity .15s; }
   .th:hover .x { opacity:1; }
   .th .by { position:absolute; top:6px; inset-inline-end:6px; background:var(--acc); color:#fff; border-radius:99px; padding:1px 8px; font-size:12px; font-weight:700; }
@@ -190,6 +192,8 @@
       <h3>الكاميرا</h3>
       <label>الكاميرا: <select id="camSel"><option value="">الكاميرا الافتراضية</option></select></label>
       <label style="margin-top:8px"><input type="checkbox" id="mirror" checked> عكس الصورة (مراية)</label>
+      <label style="margin-top:10px">لون ورقة الصورة (حوالين الفريم): <select id="backdropSel"><option value="white">أبيض</option><option value="gray">رمادي فاتح (يبيّن التلج)</option><option value="blue">أزرق فاتح</option></select></label>
+      <label style="margin-top:10px">🎄 اسم الاجتماع على شجرة الكريسماس: <input type="text" id="treeName" placeholder="مثلًا: اجتماع خدام الأرشيدياكون حبيب جرجس" style="width:100%"></label>
       <label style="margin-top:10px">جودة الصورة المحفوظة:
         <select id="outScale"><option value="auto">تلقائي — أعلى جودة تدعمها الكاميرا</option><option value="2">دايمًا عالية — 2536×3736</option><option value="1">دايمًا عادية — 1268×1868</option></select></label>
       <label style="margin-top:10px">🧩 تقسيم الكارت لعدة لقطات:
@@ -433,7 +437,9 @@ function setTheme(hex) {                       // every colour of the page comes
   set("--btn", mix(hex, "#ffffff", 0.9)); set("--btnh", mix(hex, "#ffffff", 0.82));
   set("--board", mix(hex, "#ffffff", 0.975)); set("--dot", mix(hex, "#ffffff", 0.8)); set("--lb", mix(hex, "#000000", 0.75) + "d9");
 }
-const backdrop = () => [mix(BRAND, "#ffffff", 0.93), mix(BRAND, "#ffffff", 0.82)];   // soft surface the saved photos / collages sit on
+const BACKDROPS = { white: "#ffffff", gray: "#f3f5f8", blue: "#f0f4fa" };
+const backdropColor = () => BACKDROPS[prefs.backdrop] || BACKDROPS.white;   // white by default; a light grey / blue paper is one setting away if a frame has white snow on its edge
+const backdrop = () => [backdropColor(), backdropColor()];   // the paper the saved photos / collages sit on
 setTheme(BRAND);
 document.title = CONFIG.title || "Photo Booth";
 $("title").textContent = "📸 " + document.title;
@@ -832,6 +838,10 @@ function setCountOn(v) { prefs.countOn = !!v; savePrefs(); syncModeUi(); }
 $("splitBtns").onclick = e => { const b = e.target.closest(".mb"); if (b && !counting) setSplit(b.dataset.k); };
 $("splitSel").onchange = () => setSplit($("splitSel").value);
 $("cdTog").onclick = () => setCountOn(!countOn());
+$("treeName").value = prefs.treeName ?? CONFIG.collageTitle ?? ""; $("treeName").onchange = () => { prefs.treeName = $("treeName").value.trim(); savePrefs(); };
+const paintPaper = () => document.documentElement.style.setProperty("--paper", backdropColor());
+$("backdropSel").value = BACKDROPS[prefs.backdrop] ? prefs.backdrop : "white"; paintPaper();
+$("backdropSel").onchange = () => { prefs.backdrop = $("backdropSel").value; savePrefs(); paintPaper(); setStatus("🎨 لون الورقة اتغيّر — الصور الجاية بس"); };
 $("outScale").value = String(prefs.outScale === 1 || prefs.outScale === 2 ? prefs.outScale : "auto"); $("outScale").onchange = () => { prefs.outScale = $("outScale").value === "auto" ? "auto" : +$("outScale").value; savePrefs(); };
 setInterval(() => {                                                    // tell the operator how much of the camera picture ends up in the frame
   if (!video.videoWidth) return;
@@ -1345,11 +1355,11 @@ function startCountdown(instant = false) {            // instant: no 3-2-1 (coun
 
 // the saved photo: the card lying on a soft warm surface with a light drop shadow
 function framePrint(card, framed, S = 1) {
-  const M = Math.round(34 * S), c = document.createElement("canvas"); c.width = card.width + 2 * M; c.height = card.height + 2 * M;
+  const M = Math.round(40 * S), c = document.createElement("canvas"); c.width = card.width + 2 * M; c.height = card.height + 2 * M;
   const x = c.getContext("2d"), [c0, c1] = backdrop();
   const g = x.createLinearGradient(0, 0, 0, c.height); g.addColorStop(0, c0); g.addColorStop(1, c1);
   x.fillStyle = g; x.fillRect(0, 0, c.width, c.height);
-  x.save(); x.shadowColor = "rgba(0,20,45,.32)"; x.shadowBlur = 28 * S; x.shadowOffsetY = 10 * S;
+  x.save(); x.shadowColor = "rgba(20,35,60,.50)"; x.shadowBlur = 24 * S; x.shadowOffsetY = 3 * S;   // soft, wide, a little below: the print looks lifted off the white paper
   if (framed) x.drawImage(card, M, M);                                   // the shadow follows the frame's own outline
   else { x.fillStyle = "#fff"; rrect(x, M, M, card.width, card.height, 26 * S); x.fill(); }
   x.restore();
@@ -1908,8 +1918,136 @@ async function makeLineCollage() {
   }
   await showCollage(c, n, "collage-line");
 }
+// ---- Christmas tree collage (greeting-card poster): every photo in the booth's own frame (the imported one, or the default), rows growing down into a tree, gold star and pot, pine branches, greeting + meeting name ----
+function drawStar(x, cx, cy, r) {                            // gold star with light/dark facets
+  x.save(); x.shadowColor = "rgba(0,0,0,.35)"; x.shadowBlur = r * 0.25; x.shadowOffsetY = r * 0.08;
+  const P = i => { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * 0.45 : r; return [cx + q * Math.cos(a), cy + q * Math.sin(a)]; };
+  x.fillStyle = "#e0ac2b"; x.beginPath(); for (let i = 0; i < 10; i++) x.lineTo(...P(i)); x.closePath(); x.fill(); x.shadowColor = "transparent";
+  for (let i = 0; i < 10; i++) { x.fillStyle = i % 2 ? "#c8901a" : "#ffdc6b"; x.beginPath(); x.moveTo(cx, cy); x.lineTo(...P(i)); x.lineTo(...P(i + 1)); x.closePath(); x.fill(); }
+  x.restore();
+}
+function pineSprite(len, rnd) {                              // a pine branch pointing right, its root at the left-middle
+  const c = document.createElement("canvas"); c.width = Math.ceil(len * 1.15); c.height = Math.ceil(len * 0.8);
+  const x = c.getContext("2d"), R = (a, b) => a + (b - a) * rnd(), mid = c.height / 2; x.lineCap = "round";
+  const twig = (x0, y0, ang, L) => {
+    for (let i = 0; i < L / (len * 0.0045); i++) {
+      const f = rnd(), px = x0 + Math.cos(ang) * L * f, py = y0 + Math.sin(ang) * L * f, side = rnd() < 0.5 ? -1 : 1, a = ang + side * R(0.5, 1.1), l = len * R(0.06, 0.13) * (1.1 - f * 0.5);
+      x.strokeStyle = ["#145c33", "#228046", "#38a05a", "#1a6b3a"][rnd() * 4 | 0]; x.lineWidth = Math.max(1.5, len * 0.013);
+      x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke();
+    }
+  };
+  twig(0, mid, 0, len); twig(len * 0.18, mid, -0.42, len * 0.55); twig(len * 0.22, mid, 0.42, len * 0.55); twig(len * 0.5, mid, -0.3, len * 0.35); twig(len * 0.52, mid, 0.32, len * 0.35);
+  return c;
+}
+function bauble(x, cx, cy, r, col) {
+  const g = x.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.08, cx, cy, r);
+  g.addColorStop(0, mix(col, "#ffffff", 0.7)); g.addColorStop(0.45, col); g.addColorStop(1, mix(col, "#000000", 0.45));
+  x.save(); x.shadowColor = "rgba(0,0,0,.4)"; x.shadowBlur = r * 0.4; x.shadowOffsetY = r * 0.2; x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill(); x.restore();
+}
+function treeRows(n) {                                       // 1, 2, 3 … with the leftover photos added to the lowest rows (no empty places)
+  let R = 1; while ((R + 1) * (R + 2) / 2 <= n) R++;
+  const rows = Array.from({ length: R }, (_, i) => i + 1);
+  let extra = n - R * (R + 1) / 2;
+  for (let i = R - 1; extra > 0; i = i ? i - 1 : R - 1) { rows[i]++; extra--; }
+  return rows;
+}
+function forDarkPaper(img) {                                // a dark one-colour logo would vanish on the red: draw it in cream instead (coloured logos stay as they are)
+  const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height).data; let sum = 0, n = 0;
+  for (let i = 0; i < d.length; i += 16) if (d[i + 3] > 128) { sum += 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2]; n++; }
+  if (!n || sum / n > 75) return img;
+  g.globalCompositeOperation = "source-in"; g.fillStyle = "#fff3d6"; g.fillRect(0, 0, c.width, c.height);
+  return c;
+}
+async function makeTreeCollage() {
+  const list = cp(), n = list.length; if (!n) return;
+  setStatus("🎄 بجهّز الشجرة…");
+  const W2 = 3600, H2 = Math.round(prefs.collageAR && prefs.collageAR !== "auto" ? W2 / targetAR() : W2 * 4 / 3);
+  const c = document.createElement("canvas"); c.width = W2; c.height = H2;
+  const x = c.getContext("2d"), rnd = mkRnd(2027), R = (a, b) => a + (b - a) * rnd(), mid = W2 / 2;
+  await document.fonts?.ready;
+  const bg = x.createRadialGradient(mid, H2 * 0.45, W2 * 0.1, mid, H2 * 0.45, Math.max(W2, H2) * 0.75);
+  bg.addColorStop(0, "#8a0b12"); bg.addColorStop(1, "#5d0309"); x.fillStyle = bg; x.fillRect(0, 0, W2, H2);
+  for (let i = 0; i < 230; i++) { x.fillStyle = `rgba(255,255,255,${R(0.08, 0.3)})`; x.beginPath(); x.arc(R(0, W2), R(0, H2), R(4, 24), 0, 7); x.fill(); }   // falling snow
+  const rows = treeRows(n), nR = rows.length, widest = Math.max(...rows);
+  const cw = Math.floor(Math.min(W2 * 0.9 / (widest * 1.01), H2 * 0.74 / (nR * 1.51), W2 * 0.2, H2 * 0.16)), ch = Math.round(cw * H / W), SX = cw * 0.99, SY = ch * 1.005;
+  const bottom = H2 * 0.915, top = bottom - nR * SY, star = Math.min(W2, H2) * 0.075;
+  // branches behind every row
+  const pine = pineSprite(cw * 1.05, rnd);
+  const branch = (px, py, dir, ang, k = 1) => { x.save(); x.translate(px, py); x.scale(dir, 1); x.rotate(ang); x.drawImage(pine, 0, -pine.height * k / 2, pine.width * k, pine.height * k); x.restore(); };
+  rows.forEach((count, r) => {
+    const half = count * SX / 2, y = top + r * SY;
+    for (const dir of [-1, 1]) {
+      branch(mid + dir * (half - cw * 0.45), y + ch * 0.82, dir, R(0.02, 0.18));
+      branch(mid + dir * (half - cw * 0.35), y + ch * 0.55, dir, R(-0.25, 0), 0.75);
+    }
+    for (let k = 0; k < count; k++) branch(mid - half + (k + 0.5) * SX, y + ch * 0.93, k < count / 2 ? -1 : 1, R(0.05, 0.25), 0.7);
+  });
+  // pot, star
+  const pw = Math.min(cw * 1.5, W2 * 0.14), ph = Math.min((H2 - bottom) * 0.6, pw * 0.4);
+  const gold = x.createLinearGradient(mid - pw / 2, 0, mid + pw / 2, 0); gold.addColorStop(0, "#9a6a0e"); gold.addColorStop(0.5, "#f2c14e"); gold.addColorStop(1, "#9a6a0e");
+  x.fillStyle = gold; x.beginPath(); x.moveTo(mid - pw / 2, bottom + ph * 0.25); x.lineTo(mid + pw / 2, bottom + ph * 0.25); x.lineTo(mid + pw * 0.34, bottom + ph * 1.25); x.lineTo(mid - pw * 0.34, bottom + ph * 1.25); x.closePath(); x.fill();
+  drawStar(x, mid, top - star * 0.95, star);
+  // the photos, each one inside the frame the booth is using now; without a frame: the saved card itself
+  const framed = prefs.useFrame && frameInfo?.win, k0 = cw / W, fx = (40 + AX) / (W + 80), fy = (40 + AY) / (H + 80), fw = AW / (W + 80), fh = AH / (H + 80);
+  let idx = 0;
+  for (let r = 0; r < nR; r++) {
+    const count = rows[r], y = top + r * SY, half = count * SX / 2;
+    for (let k = 0; k < count; k++) {
+      const img = await loadImg(list[idx++].url), px = mid + half - (k + 1) * SX + (SX - cw) / 2;      // right-to-left
+      x.save(); x.imageSmoothingQuality = "high"; x.shadowColor = "rgba(0,0,0,.45)"; x.shadowBlur = cw * 0.07; x.shadowOffsetY = cw * 0.03;
+      if (framed) {
+        x.fillStyle = "#fff"; const wx = px + AX * k0, wy = y + AY * k0;
+        x.shadowColor = "transparent"; x.drawImage(img, fx * img.width, fy * img.height, fw * img.width, fh * img.height, wx, wy, AW * k0, AH * k0);
+        x.shadowColor = "rgba(0,0,0,.45)"; x.drawImage(frameInfo.canvas, px, y, cw, ch);
+      } else x.drawImage(img, img.width * 40 / (W + 80), img.height * 40 / (H + 80), img.width * W / (W + 80), img.height * H / (H + 80), px, y, cw, ch);
+      x.restore();
+    }
+    if (nR > 2 && r % 2 === 1 || r === 0) {                     // a bauble on the branch at the end of some rows
+      const dir = (r >> 1) % 2 ? -1 : 1;
+      bauble(x, mid + dir * (half + cw * 0.17), y + ch * 0.74, cw * 0.11, ["#1d78c1", "#b3177a", "#7d6aa8", "#c9a21a"][(r >> 1) % 4]);
+    }
+  }
+  // greeting (top left), kept clear of the upper rows
+  const limit = H2 * 0.36, wideUp = Math.max(1, ...rows.filter((_, r) => top + r * SY < limit)) * SX / 2;
+  const tw = Math.max(W2 * 0.24, Math.min(W2 * 0.36, mid - wideUp - cw * 0.4 - W2 * 0.04)), tx = W2 * 0.035 + tw / 2;
+  const SCRIPT = "'Snell Roundhand','Segoe Script','Brush Script MT',cursive", now = new Date(), year = now.getMonth() > 5 ? now.getFullYear() + 1 : now.getFullYear();
+  const line = (text, y, size, font, color, weight = 700) => {
+    x.font = `${weight} ${Math.round(size)}px ${font}`; x.fillStyle = color; x.fillText(text, tx, y, tw);
+  };
+  x.save(); x.textAlign = "center"; x.textBaseline = "middle"; x.direction = "ltr"; x.shadowColor = "rgba(0,0,0,.35)"; x.shadowBlur = tw * 0.02;
+  let gy = H2 * 0.14;
+  x.fillStyle = "#c4303a"; x.fillRect(tx - tw * 0.24, gy - tw * 0.055, tw * 0.48, tw * 0.11);
+  line("HAVE A", gy, tw * 0.075, "-apple-system, 'Segoe UI', sans-serif", "#fff");
+  line("Merry", gy += tw * 0.19, tw * 0.27, SCRIPT, "#fff"); line("Christmas", gy += tw * 0.23, tw * 0.27, SCRIPT, "#fff");
+  line("★  & HAPPY NEW YEAR  ★", gy += tw * 0.18, tw * 0.07, "Georgia, serif", "#f2c14e");
+  line(String(year), gy += tw * 0.23, tw * 0.33, "Georgia, serif", "#fff");
+  x.restore();
+  // logo + meeting name (top right)
+  const name = (prefs.treeName ?? CONFIG.collageTitle ?? "").trim(), rx = W2 - tx, lr = Math.min(W2, H2) * 0.085;          // mirrors the greeting: same distance from the tree, same height
+  let ny = H2 * 0.035 + lr, nx = rx;                          // where the meeting name goes: centred under the logo
+  if (prefs.collageLogo !== false && logoC.naturalWidth) {   // straight on the red, as big as the corner allows
+    const base = Math.min(tw, W2 * 0.24, H2 * 0.18), box = base * (prefs.treeLogoScale || 1);               // the slider in the collage window
+    const k = Math.min(box / logoC.naturalWidth, box / logoC.naturalHeight), lw = logoC.naturalWidth * k, lh = logoC.naturalHeight * k;
+    const right = W2 * 0.94, gx = right - box / 2, ly = H2 * 0.045, gcy = ly + box / 2;   // pinned to the top-right corner: a bigger logo grows down and toward the tree, never toward the edges
+    x.imageSmoothingQuality = "high";
+    if (prefs.treeLogoPlate) {                                // optional white circle (for a see-through logo): the logo keeps its own colours inside it
+      const r = box / 2, cy = gcy;
+      x.fillStyle = "#fffaf0"; x.beginPath(); x.arc(gx, cy, r, 0, 7); x.fill();
+      drawContain(x, logoC, gx - r * 0.72, cy - r * 0.72, r * 1.44, r * 1.44); ny = cy + r + lr * 0.45; nx = gx;
+    } else { x.drawImage(forDarkPaper(logoC), right - lw, ly, lw, lh); ny = ly + lh + lr * 0.45; nx = right - lw / 2; }
+  }
+  if (name) {                                                 // wrapped to two lines when long
+    const words = name.split(/\s+/), cut = name.length > 16 && words.length > 1 ? Math.ceil(words.length / 2) : words.length;
+    x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "middle"; x.direction = "rtl"; x.font = `700 ${Math.round(lr * 0.42)}px 'Aref Ruqaa', 'Reem Kufi', -apple-system, 'SF Arabic', serif`;
+    [words.slice(0, cut), words.slice(cut)].filter(a => a.length).forEach((a, i) => x.fillText(a.join(" "), Math.min(nx, W2 * 0.85), ny + i * lr * 0.56, W2 * 0.26));
+  }
+  await showCollage(c, n, "collage-tree");
+}
 // every collage style, for the buttons in the collage window (and the 🎨 button on the board)
 const LAYOUTS = [
+  { id: "tree",  label: "🎄 شجرة كريسماس", run: makeTreeCollage },
   { id: "scrap", label: "🎨 سكرابوك", run: () => makeScrapCollage() },
   { id: "wall",  label: "📌 حائط مرتب", run: () => makeScrapCollage({ tilt: 0.03, k: [0.98, 1.04], jit: 0.025, name: "collage-wall" }) },
   { id: "hero",  label: "⭐ صورة مميزة", run: () => makeScrapCollage({ hero: true, name: "collage-hero" }) },
@@ -1936,9 +2074,14 @@ function heroStrip() {                                       // choose the featu
     + `<span class="sep">المميّز:</span><button data-h="logo" class="${lg ? "on" : ""}">🏷️ اللوجو</button>` + cp().map(p => `<img src="${p.url}" data-h="${p.id}" class="${!lg && p.id === heroPick ? "on" : ""}">`).join("");
 }
 function markLayout() {
+  const tree = curLayout === "tree"; $("plateOpt").style.display = $("scaleOpt").style.display = tree && prefs.collageLogo !== false ? "" : "none";
+  $("logoSz").style.display = !tree && prefs.collageLogo !== false ? "inline-flex" : "none";          // the block sizes belong to the grid styles
   heroStrip(); document.querySelectorAll("#lbStyles [data-l]").forEach(b => b.classList.toggle("on", b.dataset.l === curLayout)); }
 $("lbStyles").innerHTML = LAYOUTS.map(l => `<button data-l="${l.id}">${l.label}</button>`).join("") + `<button data-l="again" title="ترتيب جديد بنفس الشكل">🔀 ترتيب جديد</button>`;
-$("lbOpts").innerHTML = `<label><input type="checkbox" id="optLogo"> 🏷️ لوجو في النص</label><span id="logoSz"></span>`;
+$("lbOpts").innerHTML = `<label><input type="checkbox" id="optLogo"> 🏷️ لوجو في النص</label><span id="logoSz"></span><label id="plateOpt" style="display:none"><input type="checkbox" id="optPlate"> ⚪ دايرة بيضا ورا اللوجو</label><label id="scaleOpt" style="display:none">🔍 حجم اللوجو <input type="range" id="optScale" min="50" max="180" step="5" style="vertical-align:middle;width:150px"> <b id="optScaleV"></b></label>`;
+const scaleLbl = () => { $("optScaleV").textContent = $("optScale").value + "%"; };
+$("optScale").value = Math.round((prefs.treeLogoScale || 1) * 100); scaleLbl(); $("optScale").oninput = scaleLbl; $("optScale").onchange = () => { prefs.treeLogoScale = $("optScale").value / 100; savePrefs(); runLayout(curLayout); };
+$("optPlate").checked = !!prefs.treeLogoPlate; $("optPlate").onchange = () => { prefs.treeLogoPlate = $("optPlate").checked; savePrefs(); runLayout(curLayout); };
 function arUi() { $("lbAR").innerHTML = `<span>شكل الصورة:</span>` + AR_OPTS.map(([k, t]) => `<button data-a="${k}" class="${(prefs.collageAR || "auto") === k ? "on" : ""}">${t}</button>`).join(""); }
 $("lbAR").onclick = e => { const b = e.target.closest("[data-a]"); if (!b) return; prefs.collageAR = b.dataset.a; savePrefs(); arUi(); runLayout(curLayout); };
 arUi();
