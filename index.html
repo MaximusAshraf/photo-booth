@@ -60,6 +60,13 @@
   .th { grid-column:span var(--ts,2); grid-row:span var(--ts,2); }
   .th img { height:100%; object-fit:cover; }
   .th.last { grid-column:span var(--ls,4); grid-row:span var(--ls,4); }                          /* newest: 2 photos wide and 2 tall = the area of 4 photos */
+  .boardCollage { grid-row:1 / span var(--ls,4); grid-column:span var(--ls,4); cursor:pointer; }
+  #board.wide .boardCollage { grid-column:calc(-1 - var(--ls,4)) / -1; }                          /* wide board: on the far side from the newest photo */
+  .boardCollage { position:relative; z-index:3; }
+  .boardCollage canvas { position:absolute; }
+  .boardCollage canvas.card { border-radius:3px; box-shadow:0 2px 6px rgba(0,0,0,.45); transition:left .9s ease, top .9s ease, width .9s ease, height .9s ease; }
+  .boardCollage canvas.pop { z-index:2; box-shadow:0 0 0 2px #f5c542, 0 6px 18px rgba(0,0,0,.45); }
+  .boardCollage canvas.base { inset:0; width:100%; height:100%; object-fit:contain; display:block; border-radius:6px; background:#fff; box-shadow:0 5px 14px rgba(30,45,70,.16), 0 1px 3px rgba(30,45,70,.12); }
   .th.new { animation:drop .7s cubic-bezier(.2,.9,.3,1.15); }
   @keyframes drop { from { opacity:0; transform:translate(-120px,-30px) scale(1.35) rotate(-10deg); } }
   .gone { animation:gone .35s forwards; }
@@ -110,6 +117,15 @@
   #lb[data-mode="collage"] #latest { max-height:62vh; }
   #lbStyles, #lbOpts, #heroPick { flex:none; }
   #heroPick { display:none; align-items:center; gap:6px; max-width:92vw; overflow-x:auto; padding:6px 10px; background:var(--btn); border-radius:12px; font-size:13px; }
+  #topPick { position:fixed; inset:0; z-index:40; display:none; flex-direction:column; align-items:center; gap:12px; padding:18px; box-sizing:border-box; background:rgba(15,22,38,.96); color:#fff; }
+  #topPick.open { display:flex; }
+  #topPick h3 { margin:0; font-size:16px; }
+  #topPick .grid { flex:1; min-height:0; overflow:auto; width:100%; max-width:960px; display:grid; grid-template-columns:repeat(auto-fill,minmax(110px,1fr)); gap:10px; align-content:start; }
+  #topPick [data-id] { position:relative; cursor:pointer; border:3px solid transparent; border-radius:10px; }
+  #topPick [data-id].on { border-color:#f5c542; }
+  #topPick img { width:100%; display:block; border-radius:7px; }
+  #topPick b { position:absolute; top:6px; right:6px; width:30px; height:30px; border-radius:50%; background:#f5c542; color:#222; display:none; align-items:center; justify-content:center; font-size:15px; }
+  #topPick [data-id].on b { display:flex; }
   #heroPick img { height:54px; border-radius:6px; cursor:pointer; opacity:.7; border:2px solid transparent; flex:none; }
   #heroPick img.on { opacity:1; border-color:var(--acc); }
   #heroPick button { padding:6px 10px; flex:none; font-size:13px; }
@@ -323,6 +339,7 @@
     <div class="bhead">
       <h2>🖼️ لوحة الصور · <span id="n">0</span></h2>
       <div class="row" style="margin:0">
+        <select id="boardSel" title="مربع كبير في اللوحة يعرض الكولاج ويتحدث مع كل صورة"></select>
         <button id="collageBtn3" class="primary" style="display:none">🎨 كولاج سكرابوك</button>
         <button id="importBtn" class="primary" title="ضيف صور من الكمبيوتر وحطها في الفريم">📤 رفع صور بالفريم</button>
         <button id="importRawBtn" title="ضيف صور جاهزة (كروت متصممة) من غير ما نحط عليها فريم">📥 رفع كما هي</button>
@@ -803,7 +820,7 @@ function drawHand(lm) {
 const HOLD_OK_MS = 500, HOLD_DEL_MS = 500, COUNT_FROM = 3, COOLDOWN_MS = 2000;
 let okSince = 0, delSince = 0, counting = false, cooldownUntil = 0, lastHandSeen = 0;
 
-const setStatus = (t, g = "") => { $("statusText").textContent = t; $("statusGesture").textContent = g; };
+const setStatus = (t, g = "") => { if (boardShot && /بجهّز|الكولاج/.test(t)) return; $("statusText").textContent = t; $("statusGesture").textContent = g; };
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 function isOK(lm) {
@@ -1455,7 +1472,7 @@ function fitBoard() {                                   // columns that exactly 
   const cw = (W0 - G * (n - 1)) / n;
   const tileW = 2 * cw + G, tileH = tileW * 1868 / 1268, rh = (tileH - G) / 2;
   b.style.setProperty("--n", n); b.style.setProperty("--cw", cw + "px"); b.style.setProperty("--rh", rh + "px");
-  b.style.setProperty("--ts", Math.min(2, n)); b.style.setProperty("--ls", Math.min(4, n));
+  b.style.setProperty("--ts", Math.min(2, n)); b.style.setProperty("--ls", Math.min(4, n)); b.classList.toggle("wide", n >= 8);
 }
 new ResizeObserver(fitBoard).observe($("board")); fitBoard();
 const rot = i => (((i * 37) % 7) - 3) * 0.6;   // tiny pinned-on-the-wall tilt
@@ -1469,6 +1486,7 @@ function render() {
   $("board").innerHTML = photos.map((p, i) =>
     `<div class="th${i === justAdded ? " new" : ""}${i === photos.length - 1 ? " last" : ""}" data-i="${i}" style="--r:${rot(i)}deg"><img src="${p.url}">${p.by && (p.by !== "م1" || multiBy) ? `<span class="by">${p.by}</span>` : ""}${promoIds.has(p.token) ? '<span class="pb" title="في الدعاية">⭐</span>' : ""}<button class="x" data-x="${i}" title="مسح">✕</button></div>`).reverse().join("");
   justAdded = -1;
+  onBoardChange();
 }
 
 // ---- per-photo share: a long random link in a QR beside the enlarged photo (needs lan-server.js) ----
@@ -1638,10 +1656,12 @@ const cp = () => {                                           // the photos the c
   return cpMemo.arr;
 };
 const AR_OPTS = [["auto", "تلقائي"], ["4:5", "📘 فيسبوك 4:5"], ["1:1", "◼ مربع 1:1"], ["1.91:1", "🖥️ أفقي 1.91:1"], ["9:16", "📱 ستوري 9:16"]];
-function targetAR() { const v = prefs.collageAR; if (!v || v === "auto") return 1.5; const [a, b] = v.split(":").map(Number); return a / b; }     // the shape the collage grids aim for (auto = a 3:2 poster)
+let boardShot = null, onBoardChange = () => {};     // boardShot: set while a collage is being drawn for the board tile (no lightbox then)
+const postShape = () => boardShot ? "1268:1868" : prefs.collageAR || "auto";
+function targetAR() { const v = postShape(); if (v === "auto") return 1.5; const [a, b] = v.split(":").map(Number); return a / b; }     // the shape the collage grids aim for (auto = a 3:2 poster)
 const PHOTO_AR = 1268 / 1868;                 // saved-photo aspect (w/h)
 const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
-function arW() { return prefs.collageAR && prefs.collageAR !== "auto" ? 5 : 1; }       // when the post shape is chosen, matching it matters more than the other grid preferences (no bare paper above/below)
+function arW() { return postShape() !== "auto" ? 5 : 1; }       // when the post shape is chosen, matching it matters more than the other grid preferences (no bare paper above/below)
 function pickGrid(n, rk = 1) {
   if (n < 8) return { cols: n + 1, rows: 1, bw: 1, bh: 1 };   // too few to surround the logo: one row with the logo in the middle
   let best = null;
@@ -1705,13 +1725,19 @@ function paintBackdrop(x, w, ch, rows) {
     x.fillStyle = g; x.fillRect(0, r * ch, w, ch);
   }
 }
+function jpegOf(c, q) {                              // toBlob waits for the browser to be idle (seconds, with the camera running); OffscreenCanvas encodes right away
+  if (!window.OffscreenCanvas) return new Promise(r => c.toBlob(r, "image/jpeg", q));
+  const o = new OffscreenCanvas(c.width, c.height); o.getContext("2d").drawImage(c, 0, 0);
+  return o.convertToBlob({ type: "image/jpeg", quality: q });
+}
 async function showCollage(c, n, name) {           // canvas -> JPEG -> lightbox with a download button
-  if (prefs.collageAR && prefs.collageAR !== "auto" && Math.abs(c.width / c.height / targetAR() - 1) > 0.02) {      // styles that did not shape themselves: put the picture on paper of the exact post shape
+  if (!boardShot && postShape() !== "auto" && Math.abs(c.width / c.height / targetAR() - 1) > 0.02) {      // styles that did not shape themselves: put the picture on paper of the exact post shape
     const T = targetAR(), k = c.width / c.height > T ? [c.width, Math.round(c.width / T)] : [Math.round(c.height * T), c.height], f = document.createElement("canvas");
     f.width = k[0]; f.height = k[1]; const fx = f.getContext("2d"); drawPaper(fx, f.width, f.height, mkRnd(7), palette());
     fx.drawImage(c, (f.width - c.width) / 2, (f.height - c.height) / 2); c = f;
   }
-  const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.9));
+  if (boardShot) { boardShot.canvas = c; return; }
+  const blob = await jpegOf(c, 0.9);
   if (lbMode === "collage" && lbUrl) URL.revokeObjectURL(lbUrl);
   lbMode = "collage"; showShare(); lbUrl = URL.createObjectURL(blob); lbName = `${name}-${Date.now()}.jpg`;
   $("latest").src = lbUrl; $("delSel").style.display = "none"; $("lb").classList.add("open");
@@ -1821,7 +1847,7 @@ async function makeScrapCollage(opts = {}) {
   const ch = Math.round(cw / PHOTO_AR), m = Math.round(cw * 0.35);
   const needW = g.cols * cw + 2 * m, needH = g.rows * ch + 2 * m;
   let W = needW, H = needH;
-  if (prefs.collageAR && prefs.collageAR !== "auto") { const T = targetAR(); if (needW / needH > T) H = Math.round(needW / T); else W = Math.round(needH * T); }   // exact post shape: extra paper around the grid
+  if (postShape() !== "auto") { const T = targetAR(); if (needW / needH > T) H = Math.round(needW / T); else W = Math.round(needH * T); }   // exact post shape: extra paper around the grid
   const c = document.createElement("canvas"); c.width = W; c.height = H;
   const x = c.getContext("2d"), pal = palette();
   drawPaper(x, W, H, rnd, pal);
@@ -1944,6 +1970,8 @@ function bauble(x, cx, cy, r, col) {
   g.addColorStop(0, mix(col, "#ffffff", 0.7)); g.addColorStop(0.45, col); g.addColorStop(1, mix(col, "#000000", 0.45));
   x.save(); x.shadowColor = "rgba(0,0,0,.4)"; x.shadowBlur = r * 0.4; x.shadowOffsetY = r * 0.2; x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill(); x.restore();
 }
+const treeTop = () => (prefs.treeTop || []).filter(id => cp().some(p => p.id === id));      // ids chosen for the top of the tree, in the order they were tapped
+const treeOrder = () => { const top = treeTop(), all = cp(); return [...top.map(id => all.find(p => p.id === id)), ...all.filter(p => !top.includes(p.id))]; };
 function treeRows(n) {                                       // 1, 2, 3 … with the leftover photos added to the lowest rows (no empty places)
   let R = 1; while ((R + 1) * (R + 2) / 2 <= n) R++;
   const rows = Array.from({ length: R }, (_, i) => i + 1);
@@ -1960,10 +1988,16 @@ function forDarkPaper(img) {                                // a dark one-colour
   g.globalCompositeOperation = "source-in"; g.fillStyle = "#fff3d6"; g.fillRect(0, 0, c.width, c.height);
   return c;
 }
+const smallPics = new Map();                                 // board tile only: each photo decoded once, at a small size
+function smallPhoto(url) {
+  let p = smallPics.get(url);
+  if (!p) { p = loadImg(url).then(i => createImageBitmap(i, { resizeWidth: 320, resizeHeight: Math.round(320 * i.height / i.width), resizeQuality: "high" })); smallPics.set(url, p); p.catch(() => smallPics.delete(url)); }
+  return p;
+}
 async function makeTreeCollage() {
-  const list = cp(), n = list.length; if (!n) return;
+  const list = treeOrder(), n = list.length; if (!n) return;
   setStatus("🎄 بجهّز الشجرة…");
-  const W2 = 3600, H2 = Math.round(prefs.collageAR && prefs.collageAR !== "auto" ? W2 / targetAR() : W2 * 4 / 3);
+  const W2 = boardShot ? 1500 : 3600, H2 = Math.round(postShape() !== "auto" ? W2 / targetAR() : W2 * 4 / 3);
   const c = document.createElement("canvas"); c.width = W2; c.height = H2;
   const x = c.getContext("2d"), rnd = mkRnd(2027), R = (a, b) => a + (b - a) * rnd(), mid = W2 / 2;
   await document.fonts?.ready;
@@ -1994,15 +2028,22 @@ async function makeTreeCollage() {
   let idx = 0;
   for (let r = 0; r < nR; r++) {
     const count = rows[r], y = top + r * SY, half = count * SX / 2;
+    const pics = await Promise.all(list.slice(idx, idx + count).map(p => boardShot ? smallPhoto(p.url) : loadImg(p.url)));      // a whole row decodes at once
+    idx += count;
     for (let k = 0; k < count; k++) {
-      const img = await loadImg(list[idx++].url), px = mid + half - (k + 1) * SX + (SX - cw) / 2;      // right-to-left
-      x.save(); x.imageSmoothingQuality = "high"; x.shadowColor = "rgba(0,0,0,.45)"; x.shadowBlur = cw * 0.07; x.shadowOffsetY = cw * 0.03;
+      const img = pics[k], px = mid + half - (k + 1) * SX + (SX - cw) / 2;      // right-to-left
+      let g = x, ox = px, oy = y;
+      if (boardShot) {                                        // board tile: each card is its own piece, so it can glide to a new place
+        const el = document.createElement("canvas"); el.width = cw; el.height = ch; g = el.getContext("2d"); ox = oy = 0;
+        (boardShot.rects ||= []).push({ id: list[idx - count + k].id, x: px, y, w: cw, h: ch, el });
+      }
+      g.save(); g.imageSmoothingQuality = "high"; const shade = boardShot ? "transparent" : "rgba(0,0,0,.45)"; g.shadowColor = shade; g.shadowBlur = cw * 0.07; g.shadowOffsetY = cw * 0.03;
       if (framed) {
-        x.fillStyle = "#fff"; const wx = px + AX * k0, wy = y + AY * k0;
-        x.shadowColor = "transparent"; x.drawImage(img, fx * img.width, fy * img.height, fw * img.width, fh * img.height, wx, wy, AW * k0, AH * k0);
-        x.shadowColor = "rgba(0,0,0,.45)"; x.drawImage(frameInfo.canvas, px, y, cw, ch);
-      } else x.drawImage(img, img.width * 40 / (W + 80), img.height * 40 / (H + 80), img.width * W / (W + 80), img.height * H / (H + 80), px, y, cw, ch);
-      x.restore();
+        const wx = ox + AX * k0, wy = oy + AY * k0;
+        g.shadowColor = "transparent"; g.drawImage(img, fx * img.width, fy * img.height, fw * img.width, fh * img.height, wx, wy, AW * k0, AH * k0);
+        g.shadowColor = shade; g.drawImage(frameInfo.canvas, ox, oy, cw, ch);
+      } else g.drawImage(img, img.width * 40 / (W + 80), img.height * 40 / (H + 80), img.width * W / (W + 80), img.height * H / (H + 80), ox, oy, cw, ch);
+      g.restore();
     }
     if (nR > 2 && r % 2 === 1 || r === 0) {                     // a bauble on the branch at the end of some rows
       const dir = (r >> 1) % 2 ? -1 : 1;
@@ -2059,7 +2100,7 @@ let curLayout = "scrap", heroPick = null;                    // heroPick = id of
 async function runLayout(id) {
   const L = LAYOUTS.find(l => l.id === id) || LAYOUTS[0]; curLayout = L.id;
   const bar = document.querySelectorAll("#lbStyles button"); bar.forEach(b => b.disabled = true);
-  try { await L.run(); } catch (e) { console.error(e); setStatus("حصل خطأ في الكولاج"); }
+  try { await oneCollageAtATime(() => L.run()); } catch (e) { console.error(e); setStatus("حصل خطأ في الكولاج"); }
   bar.forEach(b => b.disabled = false);
   markLayout();
 }
@@ -2074,11 +2115,32 @@ function heroStrip() {                                       // choose the featu
     + `<span class="sep">المميّز:</span><button data-h="logo" class="${lg ? "on" : ""}">🏷️ اللوجو</button>` + cp().map(p => `<img src="${p.url}" data-h="${p.id}" class="${!lg && p.id === heroPick ? "on" : ""}">`).join("");
 }
 function markLayout() {
+  onBoardChange();                                    // settings changed in the collage window reach the board tile too (no-op when nothing changed)
   const tree = curLayout === "tree"; $("plateOpt").style.display = $("scaleOpt").style.display = tree && prefs.collageLogo !== false ? "" : "none";
+  $("treeTopBtn").style.display = tree ? "" : "none"; const nTop = treeTop().length; $("treeTopBtn").textContent = "⭐ مين فوق الشجرة" + (nTop ? ` (${nTop})` : "");
   $("logoSz").style.display = !tree && prefs.collageLogo !== false ? "inline-flex" : "none";          // the block sizes belong to the grid styles
   heroStrip(); document.querySelectorAll("#lbStyles [data-l]").forEach(b => b.classList.toggle("on", b.dataset.l === curLayout)); }
 $("lbStyles").innerHTML = LAYOUTS.map(l => `<button data-l="${l.id}">${l.label}</button>`).join("") + `<button data-l="again" title="ترتيب جديد بنفس الشكل">🔀 ترتيب جديد</button>`;
-$("lbOpts").innerHTML = `<label><input type="checkbox" id="optLogo"> 🏷️ لوجو في النص</label><span id="logoSz"></span><label id="plateOpt" style="display:none"><input type="checkbox" id="optPlate"> ⚪ دايرة بيضا ورا اللوجو</label><label id="scaleOpt" style="display:none">🔍 حجم اللوجو <input type="range" id="optScale" min="50" max="180" step="5" style="vertical-align:middle;width:150px"> <b id="optScaleV"></b></label>`;
+$("lbOpts").innerHTML = `<label><input type="checkbox" id="optLogo"> 🏷️ لوجو في النص</label><span id="logoSz"></span><button id="treeTopBtn" style="display:none"></button><label id="plateOpt" style="display:none"><input type="checkbox" id="optPlate"> ⚪ دايرة بيضا ورا اللوجو</label><label id="scaleOpt" style="display:none">🔍 حجم اللوجو <input type="range" id="optScale" min="50" max="180" step="5" style="vertical-align:middle;width:150px"> <b id="optScaleV"></b></label>`;
+{ // the picker: tap photos in the order they should sit from the top of the tree (tap again to remove)
+  const box = document.createElement("div"); box.id = "topPick"; document.body.append(box);
+  let sel = [];
+  const draw = () => {
+    box.querySelectorAll("[data-id]").forEach(el => { const k = sel.findIndex(id => String(id) === el.dataset.id); el.classList.toggle("on", k >= 0); el.querySelector("b").textContent = k >= 0 ? k + 1 : ""; });
+    box.querySelector("h3").textContent = sel.length ? `اخترت ${sel.length} — رقم ١ في قمة الشجرة` : "دوس على الصور بالترتيب اللي عاوزه من فوق";
+  };
+  $("treeTopBtn").onclick = () => {
+    sel = treeTop();
+    box.innerHTML = `<h3></h3><div class="grid">${cp().map(p => `<div data-id="${p.id}"><img src="${p.url}" loading="lazy"><b></b></div>`).join("")}</div><div class="row"><button data-do="ok">تم</button><button data-do="clear">مسح الاختيار</button><button data-do="cancel">إلغاء</button></div>`;
+    box.classList.add("open"); draw();
+  };
+  box.onclick = e => {
+    const act = e.target.closest("[data-do]")?.dataset.do, t = e.target.closest("[data-id]");
+    if (t) { const id = cp().find(p => String(p.id) === t.dataset.id)?.id, k = sel.indexOf(id); if (k >= 0) sel.splice(k, 1); else if (id !== undefined) sel.push(id); draw(); }
+    else if (act === "clear") { sel = []; draw(); }
+    else if (act) { box.classList.remove("open"); if (act === "ok") { prefs.treeTop = sel; savePrefs(); runLayout("tree"); } }
+  };
+}
 const scaleLbl = () => { $("optScaleV").textContent = $("optScale").value + "%"; };
 $("optScale").value = Math.round((prefs.treeLogoScale || 1) * 100); scaleLbl(); $("optScale").oninput = scaleLbl; $("optScale").onchange = () => { prefs.treeLogoScale = $("optScale").value / 100; savePrefs(); runLayout(curLayout); };
 $("optPlate").checked = !!prefs.treeLogoPlate; $("optPlate").onchange = () => { prefs.treeLogoPlate = $("optPlate").checked; savePrefs(); runLayout(curLayout); };
@@ -2098,11 +2160,77 @@ $("heroPick").onclick = e => {
   const z = e.target.closest("[data-z]"); if (z) { prefs.heroSize = z.dataset.z; savePrefs(); runLayout("hero"); return; }
   const h = e.target.closest("[data-h]"); if (!h) return; heroPick = h.dataset.h; runLayout("hero");
 };
+// ---- a second big tile on the board: the chosen collage, redrawn after every photo ----
+let collageQueue = Promise.resolve(), boardTimer = 0, boardKey = "", boardUrl = "";
+function oneCollageAtATime(job) { const p = collageQueue.then(job); collageQueue = p.catch(() => {}); return p; }   // the collage makers share state: never two at once
+const boardTile = document.createElement("div"); boardTile.className = "boardCollage"; boardTile.title = "دوس عشان تفتح الكولاج";
+boardTile.onclick = () => runLayout(prefs.boardCollage);
+function placeBoardTile() {
+  const b = $("board"), on = LAYOUTS.some(l => l.id === prefs.boardCollage) && boardUrl && cp().length && b.firstElementChild;
+  if (!on) { boardTile.remove(); return; }
+  if (boardTile.parentNode !== b || boardTile.previousElementSibling !== b.firstElementChild) b.insertBefore(boardTile, b.children[1] || null);
+}
+function forgetCollages() {                                  // no photos left: keep no drawn collage in memory
+  boardUrl = boardKey = ""; boardTile.replaceChildren(); tileCards.clear(); tileIds = null;
+  if (lbMode === "collage" && lbUrl) { URL.revokeObjectURL(lbUrl); lbUrl = ""; $("latest").removeAttribute("src"); }
+  smallPics.clear(); prefs.treeTop = []; savePrefs();
+}
+let tileIds = null;                                          // the photos the tile shows now (null: nothing shown yet)
+const tileCards = new Map();                                 // tree only: photo id -> its card on the tile
+function showOnTile(c, rects, ids, k) {   // the new background fades in; tree cards glide to their new places, a new one flies in, a deleted one leaves
+  const oldBase = [...boardTile.querySelectorAll(".base")], fresh = tileIds ? ids.filter(id => !tileIds.has(id)) : [];
+  c.className = "base"; boardTile.insertBefore(c, boardTile.querySelector(".card"));
+  c.animate([{ opacity: oldBase.length ? 0 : 1 }, { opacity: 1 }], { duration: 700, easing: "ease" });
+  setTimeout(() => oldBase.forEach(e => e.remove()), 750);
+  const here = new Set(rects.map(r => r.id));
+  for (const [id, el] of tileCards) if (!here.has(id)) { tileCards.delete(id); el.animate([{ opacity: 1 }, { opacity: 0, transform: "scale(.3) rotate(20deg)" }], { duration: 450, fill: "forwards" }).finished.then(() => el.remove(), () => el.remove()); }
+  for (const r of rects) {
+    let el = tileCards.get(r.id); const isNew = !el;
+    if (isNew) { el = r.el; el.className = "card"; tileCards.set(r.id, el); }
+    else { el.width = r.el.width; el.height = r.el.height; el.getContext("2d").drawImage(r.el, 0, 0); }
+    Object.assign(el.style, { left: r.x * k / c.width * 100 + "%", top: r.y * k / c.height * 100 + "%", width: r.w * k / c.width * 100 + "%", height: r.h * k / c.height * 100 + "%" });
+    if (!isNew) continue;                                    // the CSS transition moves it
+    boardTile.append(el);
+    if (tileIds && fresh.length <= 4 && fresh.includes(r.id)) {
+      const z = Math.max(1.6, Math.min(4, 0.45 * c.width / (r.w * k)));                    // shown at about half the tile, then lands
+      el.classList.add("pop");
+      el.animate([{ transform: `scale(${z}) rotate(-10deg)`, opacity: 0 }, { opacity: 1, offset: 0.25 }, { transform: `scale(${z}) rotate(-4deg)`, opacity: 1, offset: 0.45 }, { transform: "none", opacity: 1 }],
+        { duration: 1400, easing: "ease-in-out" }).finished.then(() => el.classList.remove("pop"), () => {});
+    } else el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600 });
+  }
+  tileIds = new Set(ids);
+}
+function updateBoardCollage() {
+  if (!cp().length && (boardUrl || prefs.treeTop?.length)) forgetCollages();
+  placeBoardTile(); clearTimeout(boardTimer);
+  const id = prefs.boardCollage; if (!LAYOUTS.some(l => l.id === id) || !cp().length) return;
+  boardTimer = setTimeout(() => {
+    if (counting) return updateBoardCollage();                                  // don't freeze the countdown
+    oneCollageAtATime(async () => {
+      const key = [id, cp().map(p => p.id).join(), prefs.treeTop, prefs.treeName, prefs.treeLogoScale, prefs.treeLogoPlate, prefs.collageLogo, prefs.logoSize, prefs.useFrame].join("|");
+      if (key === boardKey) return;
+      const got = {}, ids = cp().map(p => p.id); boardShot = got;
+      const live = new Set(cp().map(p => p.url)); for (const u of smallPics.keys()) if (!live.has(u)) smallPics.delete(u);     // deleted photos leave the cache
+      try { await LAYOUTS.find(l => l.id === id).run(); } finally { boardShot = null; }
+      const stale = () => id !== prefs.boardCollage || !cp().some(p => ids.includes(p.id));          // cleared (or switched off) while it was drawing
+      if (!got.canvas || stale()) return;
+      const k = Math.min(1, 1100 / got.canvas.width), c = document.createElement("canvas");
+      c.width = Math.round(got.canvas.width * k); c.height = Math.round(got.canvas.height * k);
+      const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(got.canvas, 0, 0, c.width, c.height);
+      showOnTile(c, got.rects || [], ids, k); boardUrl = "shown"; boardKey = key; placeBoardTile();      // the canvas itself is the tile: no JPEG encoding (that took seconds)
+    }).catch(e => console.error(e));
+  }, 250);
+}
+$("boardSel").innerHTML = `<option value="">🧱 مربع الكولاج: بدون</option>` + LAYOUTS.map(l => `<option value="${l.id}">مربع الكولاج: ${l.label}</option>`).join("");
+$("boardSel").value = LAYOUTS.some(l => l.id === prefs.boardCollage) ? prefs.boardCollage : "";
+$("boardSel").onchange = () => { prefs.boardCollage = $("boardSel").value; savePrefs(); boardKey = boardUrl = ""; boardTile.replaceChildren(); tileCards.clear(); tileIds = null; updateBoardCollage(); };
+onBoardChange = updateBoardCollage; placeBoardTile();
+
 $("lbStyles").onclick = e => { const b = e.target.closest("button"); if (b) runLayout(b.dataset.l === "again" ? curLayout : b.dataset.l); };
 
 function setTest(n) {
   testN = Math.max(0, Math.min(600, n | 0)); $("tN").value = testN || "";
-  runLayout(curLayout);
+  runLayout(curLayout); onBoardChange();
 }
 $("lbTest").innerHTML = `<span>🧪 صور تجريبية</span><button id="tMinus">−</button><input id="tN" type="number" min="0" max="600" placeholder="0" title="0 = صورك الحقيقية"><button id="tPlus">+</button><button id="tOff">صوري</button>`;
 $("tMinus").onclick = () => setTest(Math.max(0, (testN || photos.length) - 1));
@@ -2150,7 +2278,7 @@ $("manualDel").onclick = deleteLast;
 syncModeUi();
 $("startBtn").onclick = start;
 document.addEventListener("keydown", e => {   // Enter = take a photo (with the 3-2-1 countdown)
-  if (e.key === "Escape") { closeLB(); closePhoneDialog(); closeFindDialog(); $("settings").classList.remove("open"); return; }
+  if (e.key === "Escape") { if ($("topPick").classList.contains("open")) { $("topPick").classList.remove("open"); return; } closeLB(); closePhoneDialog(); closeFindDialog(); $("settings").classList.remove("open"); return; }
   if (e.key !== "Enter" || e.repeat) return;
   e.preventDefault();                          // don't also "click" a focused button
   if (running && !counting && !$("lb").classList.contains("open") && !$("pq").classList.contains("open") && !$("fq").classList.contains("open")) startCountdown(!countOn());
