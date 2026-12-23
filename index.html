@@ -117,6 +117,13 @@
   #lb[data-mode="collage"] #latest { max-height:62vh; }
   #lbStyles, #lbOpts, #heroPick { flex:none; }
   #heroPick { display:none; align-items:center; gap:6px; max-width:92vw; overflow-x:auto; padding:6px 10px; background:var(--btn); border-radius:12px; font-size:13px; }
+  #vid { position:fixed; inset:0; z-index:40; display:none; flex-direction:column; align-items:center; gap:10px; padding:16px; box-sizing:border-box; background:rgba(15,22,38,.97); color:#fff; overflow:auto; }
+  #vid.open { display:flex; }
+  #vid h3 { margin:0; }
+  #vid label { display:flex; flex-direction:column; gap:4px; width:min(460px,100%); font-size:14px; color:#fff; }
+  #vidView { flex:none; }
+  #vidView video { position:static; opacity:1; pointer-events:auto; }          /* undo the hidden camera-video rule */
+  #vidView canvas, #vidView video { height:52vh; width:39vh; max-width:92vw; object-fit:contain; border-radius:8px; display:block; }          /* explicit size */
   #topPick { position:fixed; inset:0; z-index:40; display:none; flex-direction:column; align-items:center; gap:12px; padding:18px; box-sizing:border-box; background:rgba(15,22,38,.96); color:#fff; }
   #topPick.open { display:flex; }
   #topPick h3 { margin:0; font-size:16px; }
@@ -1657,7 +1664,7 @@ const cp = () => {                                           // the photos the c
 };
 const AR_OPTS = [["auto", "تلقائي"], ["4:5", "📘 فيسبوك 4:5"], ["1:1", "◼ مربع 1:1"], ["1.91:1", "🖥️ أفقي 1.91:1"], ["9:16", "📱 ستوري 9:16"]];
 let boardShot = null, onBoardChange = () => {};     // boardShot: set while a collage is being drawn for the board tile (no lightbox then)
-const postShape = () => boardShot ? "1268:1868" : prefs.collageAR || "auto";
+const postShape = () => boardShot ? boardShot.ar || "1268:1868" : prefs.collageAR || "auto";
 function targetAR() { const v = postShape(); if (v === "auto") return 1.5; const [a, b] = v.split(":").map(Number); return a / b; }     // the shape the collage grids aim for (auto = a 3:2 poster)
 const PHOTO_AR = 1268 / 1868;                 // saved-photo aspect (w/h)
 const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
@@ -1965,11 +1972,6 @@ function pineSprite(len, rnd) {                              // a pine branch po
   twig(0, mid, 0, len); twig(len * 0.18, mid, -0.42, len * 0.55); twig(len * 0.22, mid, 0.42, len * 0.55); twig(len * 0.5, mid, -0.3, len * 0.35); twig(len * 0.52, mid, 0.32, len * 0.35);
   return c;
 }
-function bauble(x, cx, cy, r, col) {
-  const g = x.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.08, cx, cy, r);
-  g.addColorStop(0, mix(col, "#ffffff", 0.7)); g.addColorStop(0.45, col); g.addColorStop(1, mix(col, "#000000", 0.45));
-  x.save(); x.shadowColor = "rgba(0,0,0,.4)"; x.shadowBlur = r * 0.4; x.shadowOffsetY = r * 0.2; x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill(); x.restore();
-}
 const treeTop = () => (prefs.treeTop || []).filter(id => cp().some(p => p.id === id));      // ids chosen for the top of the tree, in the order they were tapped
 const treeOrder = () => { const top = treeTop(), all = cp(); return [...top.map(id => all.find(p => p.id === id)), ...all.filter(p => !top.includes(p.id))]; };
 function treeRows(n) {                                       // 1, 2, 3 … with the leftover photos added to the lowest rows (no empty places)
@@ -1997,41 +1999,50 @@ function smallPhoto(url) {
 async function makeTreeCollage() {
   const list = treeOrder(), n = list.length; if (!n) return;
   setStatus("🎄 بجهّز الشجرة…");
-  const W2 = boardShot ? 1500 : 3600, H2 = Math.round(postShape() !== "auto" ? W2 / targetAR() : W2 * 4 / 3);
+  const W2 = boardShot ? boardShot.w || 1500 : 3600, H2 = Math.round(postShape() !== "auto" ? W2 / targetAR() : W2 * 4 / 3);
   const c = document.createElement("canvas"); c.width = W2; c.height = H2;
   const x = c.getContext("2d"), rnd = mkRnd(2027), R = (a, b) => a + (b - a) * rnd(), mid = W2 / 2;
   await document.fonts?.ready;
   const bg = x.createRadialGradient(mid, H2 * 0.45, W2 * 0.1, mid, H2 * 0.45, Math.max(W2, H2) * 0.75);
   bg.addColorStop(0, "#8a0b12"); bg.addColorStop(1, "#5d0309"); x.fillStyle = bg; x.fillRect(0, 0, W2, H2);
-  for (let i = 0; i < 230; i++) { x.fillStyle = `rgba(255,255,255,${R(0.08, 0.3)})`; x.beginPath(); x.arc(R(0, W2), R(0, H2), R(4, 24), 0, 7); x.fill(); }   // falling snow
-  const rows = treeRows(n), nR = rows.length, widest = Math.max(...rows);
-  const cw = Math.floor(Math.min(W2 * 0.9 / (widest * 1.01), H2 * 0.74 / (nR * 1.51), W2 * 0.2, H2 * 0.16)), ch = Math.round(cw * H / W), SX = cw * 0.99, SY = ch * 1.005;
+  for (let i = 0; i < 230; i++) { x.fillStyle = `rgba(255,255,255,${R(0.08, 0.3)})`; x.beginPath(); x.arc(R(0, W2), R(0, H2), R(4, 24) * W2 / 3600, 0, 7); x.fill(); }   // falling snow
+  if (boardShot?.layers) { const bare = boardShot.plain = document.createElement("canvas"); bare.width = W2; bare.height = H2; bare.getContext("2d").drawImage(c, 0, 0); }      // background only, before the tree
+  const rows = treeRows(n), nR = rows.length, widest = Math.max(...rows);                    // one photo is one tier; more photos add tiers on the way up
+  let waiting = n; const filled = rows.map(places => { const k = Math.min(places, waiting); waiting -= k; return k; });
+  // as big as the page allows, so faces stay clear: 86% of the width at most (branch ends included) and the room above the pot
+  const cw = Math.floor(Math.min(W2 * 0.45 / (widest / 2 + 0.7), H2 * 0.75 / (nR * 1.51))), ch = Math.round(cw * H / W), SX = cw * 0.99, SY = ch * 1.005;
   const bottom = H2 * 0.915, top = bottom - nR * SY, star = Math.min(W2, H2) * 0.075;
-  // branches behind every row
   const pine = pineSprite(cw * 1.05, rnd);
-  const branch = (px, py, dir, ang, k = 1) => { x.save(); x.translate(px, py); x.scale(dir, 1); x.rotate(ang); x.drawImage(pine, 0, -pine.height * k / 2, pine.width * k, pine.height * k); x.restore(); };
+  const sheetOf = () => { const el = document.createElement("canvas"); el.width = W2; el.height = H2; return el; };
+  const video = boardShot?.layers ? Object.assign(boardShot, { items: [], star: sheetOf(), branches: [], sprite: pine, starAt: [mid, top - star * 0.95], tiers: nR }) : null;
+  const deco = (ax, ay, draw) => video ? video.items.push({ x: ax, y: ay, draw }) : draw(x);     // pot and lights: the video pops each one in by itself
+  let row = 0;
+  const branch = (px, py, dir, ang, k = 1) => {
+    if (video) return video.branches.push({ px, py, dir, ang, k, up: nR - 1 - row });             // the video grows these itself, from behind the photos
+    x.save(); x.translate(px, py); x.scale(dir, 1); x.rotate(ang); x.drawImage(pine, 0, -pine.height * k / 2, pine.width * k, pine.height * k); x.restore();
+  };
   rows.forEach((count, r) => {
-    const half = count * SX / 2, y = top + r * SY;
+    const half = count * SX / 2, y = top + r * SY; row = r;
     for (const dir of [-1, 1]) {
       branch(mid + dir * (half - cw * 0.45), y + ch * 0.82, dir, R(0.02, 0.18));
-      branch(mid + dir * (half - cw * 0.35), y + ch * 0.55, dir, R(-0.25, 0), 0.75);
+      branch(mid + dir * (half - cw * 0.4), y + ch * 0.77, dir, R(-0.62, -0.48), 0.8);      // starts low, beside the bottom one, and sweeps upwards
     }
     for (let k = 0; k < count; k++) branch(mid - half + (k + 0.5) * SX, y + ch * 0.93, k < count / 2 ? -1 : 1, R(0.05, 0.25), 0.7);
   });
   // pot, star
   const pw = Math.min(cw * 1.5, W2 * 0.14), ph = Math.min((H2 - bottom) * 0.6, pw * 0.4);
-  const gold = x.createLinearGradient(mid - pw / 2, 0, mid + pw / 2, 0); gold.addColorStop(0, "#9a6a0e"); gold.addColorStop(0.5, "#f2c14e"); gold.addColorStop(1, "#9a6a0e");
-  x.fillStyle = gold; x.beginPath(); x.moveTo(mid - pw / 2, bottom + ph * 0.25); x.lineTo(mid + pw / 2, bottom + ph * 0.25); x.lineTo(mid + pw * 0.34, bottom + ph * 1.25); x.lineTo(mid - pw * 0.34, bottom + ph * 1.25); x.closePath(); x.fill();
-  drawStar(x, mid, top - star * 0.95, star);
+  deco(mid, bottom + ph * 0.75, g => { const gold = g.createLinearGradient(mid - pw / 2, 0, mid + pw / 2, 0); gold.addColorStop(0, "#9a6a0e"); gold.addColorStop(0.5, "#f2c14e"); gold.addColorStop(1, "#9a6a0e");
+    g.fillStyle = gold; g.beginPath(); g.moveTo(mid - pw / 2, bottom + ph * 0.25); g.lineTo(mid + pw / 2, bottom + ph * 0.25); g.lineTo(mid + pw * 0.34, bottom + ph * 1.25); g.lineTo(mid - pw * 0.34, bottom + ph * 1.25); g.closePath(); g.fill(); });
+  drawStar(video ? video.star.getContext("2d") : x, mid, top - star * 0.95, star);
   // the photos, each one inside the frame the booth is using now; without a frame: the saved card itself
   const framed = prefs.useFrame && frameInfo?.win, k0 = cw / W, fx = (40 + AX) / (W + 80), fy = (40 + AY) / (H + 80), fw = AW / (W + 80), fh = AH / (H + 80);
   let idx = 0;
   for (let r = 0; r < nR; r++) {
-    const count = rows[r], y = top + r * SY, half = count * SX / 2;
+    const count = filled[r], y = top + r * SY, half = rows[r] * SX / 2;
     const pics = await Promise.all(list.slice(idx, idx + count).map(p => boardShot ? smallPhoto(p.url) : loadImg(p.url)));      // a whole row decodes at once
     idx += count;
     for (let k = 0; k < count; k++) {
-      const img = pics[k], px = mid + half - (k + 1) * SX + (SX - cw) / 2;      // right-to-left
+      const img = pics[k], px = mid + count * SX / 2 - (k + 1) * SX + (SX - cw) / 2;      // right-to-left
       let g = x, ox = px, oy = y;
       if (boardShot) {                                        // board tile: each card is its own piece, so it can glide to a new place
         const el = document.createElement("canvas"); el.width = cw; el.height = ch; g = el.getContext("2d"); ox = oy = 0;
@@ -2045,46 +2056,125 @@ async function makeTreeCollage() {
       } else g.drawImage(img, img.width * 40 / (W + 80), img.height * 40 / (H + 80), img.width * W / (W + 80), img.height * H / (H + 80), ox, oy, cw, ch);
       g.restore();
     }
-    if (nR > 2 && r % 2 === 1 || r === 0) {                     // a bauble on the branch at the end of some rows
-      const dir = (r >> 1) % 2 ? -1 : 1;
-      bauble(x, mid + dir * (half + cw * 0.17), y + ch * 0.74, cw * 0.11, ["#1d78c1", "#b3177a", "#7d6aa8", "#c9a21a"][(r >> 1) % 4]);
+      for (const dir of [-1, 1]) for (const [dx, dy] of [[0.3, 0.45], [0.12, 0.98]]) {          // small warm lights on the branches
+      const lx = mid + dir * (half + cw * dx), ly = y + ch * dy, rad = cw * 0.085;
+      deco(lx, ly, g => { const glow = g.createRadialGradient(lx, ly, 0, lx, ly, rad);
+        glow.addColorStop(0, "rgba(255,246,200,1)"); glow.addColorStop(0.28, "rgba(255,206,80,.8)"); glow.addColorStop(1, "rgba(255,190,40,0)");
+        g.fillStyle = glow; g.beginPath(); g.arc(lx, ly, rad, 0, 7); g.fill(); });
     }
   }
   // greeting (top left), kept clear of the upper rows
-  const limit = H2 * 0.36, wideUp = Math.max(1, ...rows.filter((_, r) => top + r * SY < limit)) * SX / 2;
-  const tw = Math.max(W2 * 0.24, Math.min(W2 * 0.36, mid - wideUp - cw * 0.4 - W2 * 0.04)), tx = W2 * 0.035 + tw / 2;
+  const limit = H2 * 0.36, wideUp = Math.max(0, ...rows.filter((_, r) => top + r * SY < limit)) * SX / 2;      // 0: a low tree leaves the greeting its full size
+  const tw = Math.max(W2 * 0.24, Math.min(W2 * 0.36, wideUp ? mid - wideUp - cw * 0.4 - W2 * 0.04 : W2)), tx = W2 * 0.035 + tw / 2;
   const SCRIPT = "'Snell Roundhand','Segoe Script','Brush Script MT',cursive", now = new Date(), year = now.getMonth() > 5 ? now.getFullYear() + 1 : now.getFullYear();
-  const line = (text, y, size, font, color, weight = 700) => {
-    x.font = `${weight} ${Math.round(size)}px ${font}`; x.fillStyle = color; x.fillText(text, tx, y, tw);
+  const piece = (kind, cx, cy, draw) => {                    // normally straight onto the poster; for the video each piece gets its own sheet to animate
+    if (!boardShot?.layers) return draw(x);
+    const el = document.createElement("canvas"); el.width = W2; el.height = H2; const g = el.getContext("2d"); draw(g); boardShot.layers.push({ kind, el, cx, cy });
   };
-  x.save(); x.textAlign = "center"; x.textBaseline = "middle"; x.direction = "ltr"; x.shadowColor = "rgba(0,0,0,.35)"; x.shadowBlur = tw * 0.02;
+  const words = (kind, cy, draw) => piece(kind, tx, cy, g => { g.save(); g.textAlign = "center"; g.textBaseline = "middle"; g.direction = "ltr"; g.shadowColor = "rgba(0,0,0,.35)"; g.shadowBlur = tw * 0.02; draw(g); g.restore(); });
+  const line = (kind, text, y, size, font, color, weight = 700) => words(kind, y, g => { g.font = `${weight} ${Math.round(size)}px ${font}`; g.fillStyle = color; g.fillText(text, tx, y, tw); });
   let gy = H2 * 0.14;
-  x.fillStyle = "#c4303a"; x.fillRect(tx - tw * 0.24, gy - tw * 0.055, tw * 0.48, tw * 0.11);
-  line("HAVE A", gy, tw * 0.075, "-apple-system, 'Segoe UI', sans-serif", "#fff");
-  line("Merry", gy += tw * 0.19, tw * 0.27, SCRIPT, "#fff"); line("Christmas", gy += tw * 0.23, tw * 0.27, SCRIPT, "#fff");
-  line("★  & HAPPY NEW YEAR  ★", gy += tw * 0.18, tw * 0.07, "Georgia, serif", "#f2c14e");
-  line(String(year), gy += tw * 0.23, tw * 0.33, "Georgia, serif", "#fff");
-  x.restore();
+  words("ribbon", gy, g => { g.fillStyle = "#c4303a"; g.fillRect(tx - tw * 0.24, gy - tw * 0.055, tw * 0.48, tw * 0.11); g.font = `700 ${Math.round(tw * 0.075)}px -apple-system, 'Segoe UI', sans-serif`; g.fillStyle = "#fff"; g.fillText("HAVE A", tx, gy, tw); });
+  line("word", "Merry", gy += tw * 0.19, tw * 0.27, SCRIPT, "#fff"); line("word", "Christmas", gy += tw * 0.23, tw * 0.27, SCRIPT, "#fff");
+  line("word", "★  & HAPPY NEW YEAR  ★", gy += tw * 0.18, tw * 0.07, "Georgia, serif", "#f2c14e");
+  gy += tw * 0.23;
+  if (boardShot?.layers) line("oldYear", String(year - 1), gy, tw * 0.33, "Georgia, serif", "#fff");
+  line("year", String(year), gy, tw * 0.33, "Georgia, serif", "#fff");
   // logo + meeting name (top right)
   const name = (prefs.treeName ?? CONFIG.collageTitle ?? "").trim(), rx = W2 - tx, lr = Math.min(W2, H2) * 0.085;          // mirrors the greeting: same distance from the tree, same height
+  piece("logo", rx, H2 * 0.14, g => {
   let ny = H2 * 0.035 + lr, nx = rx;                          // where the meeting name goes: centred under the logo
   if (prefs.collageLogo !== false && logoC.naturalWidth) {   // straight on the red, as big as the corner allows
     const base = Math.min(tw, W2 * 0.24, H2 * 0.18), box = base * (prefs.treeLogoScale || 1);               // the slider in the collage window
     const k = Math.min(box / logoC.naturalWidth, box / logoC.naturalHeight), lw = logoC.naturalWidth * k, lh = logoC.naturalHeight * k;
     const right = W2 * 0.94, gx = right - box / 2, ly = H2 * 0.045, gcy = ly + box / 2;   // pinned to the top-right corner: a bigger logo grows down and toward the tree, never toward the edges
-    x.imageSmoothingQuality = "high";
+    g.imageSmoothingQuality = "high";
     if (prefs.treeLogoPlate) {                                // optional white circle (for a see-through logo): the logo keeps its own colours inside it
       const r = box / 2, cy = gcy;
-      x.fillStyle = "#fffaf0"; x.beginPath(); x.arc(gx, cy, r, 0, 7); x.fill();
-      drawContain(x, logoC, gx - r * 0.72, cy - r * 0.72, r * 1.44, r * 1.44); ny = cy + r + lr * 0.45; nx = gx;
-    } else { x.drawImage(forDarkPaper(logoC), right - lw, ly, lw, lh); ny = ly + lh + lr * 0.45; nx = right - lw / 2; }
+      g.fillStyle = "#fffaf0"; g.beginPath(); g.arc(gx, cy, r, 0, 7); g.fill();
+      drawContain(g, logoC, gx - r * 0.72, cy - r * 0.72, r * 1.44, r * 1.44); ny = cy + r + lr * 0.45; nx = gx;
+    } else { g.drawImage(forDarkPaper(logoC), right - lw, ly, lw, lh); ny = ly + lh + lr * 0.45; nx = right - lw / 2; }
   }
   if (name) {                                                 // wrapped to two lines when long
     const words = name.split(/\s+/), cut = name.length > 16 && words.length > 1 ? Math.ceil(words.length / 2) : words.length;
-    x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "middle"; x.direction = "rtl"; x.font = `700 ${Math.round(lr * 0.42)}px 'Aref Ruqaa', 'Reem Kufi', -apple-system, 'SF Arabic', serif`;
-    [words.slice(0, cut), words.slice(cut)].filter(a => a.length).forEach((a, i) => x.fillText(a.join(" "), Math.min(nx, W2 * 0.85), ny + i * lr * 0.56, W2 * 0.26));
+    g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle"; g.direction = "rtl"; g.font = `700 ${Math.round(lr * 0.42)}px 'Aref Ruqaa', 'Reem Kufi', -apple-system, 'SF Arabic', serif`;
+    [words.slice(0, cut), words.slice(cut)].filter(a => a.length).forEach((a, i) => g.fillText(a.join(" "), Math.min(nx, W2 * 0.85), ny + i * lr * 0.56, W2 * 0.26));
   }
+  });
   await showCollage(c, n, "collage-tree");
+}
+// ---- video of the tree being built: the cards fly in one by one, then the year turns over ----
+async function treeShot(extra) {                             // the poster without the cards + every card with its place
+  const shot = { ar: prefs.collageAR && prefs.collageAR !== "auto" ? prefs.collageAR : "3:4", w: 1080, ...extra };     // the same shape as the collage
+  await oneCollageAtATime(async () => { boardShot = shot; try { await makeTreeCollage(); } finally { boardShot = null; } });
+  return shot;
+}
+const easeOut = t => 1 - (1 - t) ** 3, clamp01 = t => Math.max(0, Math.min(1, t));
+const easeBack = t => 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2;      // goes a little past, then settles
+async function treeAnimation() {                          // -> { canvas, length (seconds), draw(t) }
+  const shot = await treeShot({ layers: [] }); if (!shot.canvas) return null;
+  const W = shot.canvas.width, H = shot.canvas.height, canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
+  const x = canvas.getContext("2d"), rnd = mkRnd(11);
+  const cards = [...shot.rects].reverse();                   // bottom of the tree first, the top last
+  const start = 0.4, step = Math.min(0.28, 60 / cards.length), FLY = 0.8, built = start + step * (cards.length - 1) + FLY;      // long enough for every photo to be seen arriving
+  const from = cards.map(() => { const side = Math.floor(rnd() * 3); return side === 0 ? [-0.2 * W, rnd() * H * 0.8] : side === 1 ? [1.1 * W, rnd() * H * 0.8] : [rnd() * W, -0.15 * H]; });
+  // after the tree: the greeting piece by piece, the new year turns over, and the logo comes last
+  const starAt = built + 0.6; let at = starAt + 1; const when = new Map();
+  for (const l of shot.layers) { if (l.kind === "year" || l.kind === "logo") continue; when.set(l, at); at += l.kind === "oldYear" ? 0 : 0.6; }
+  const yearAt = at + 0.9, logoAt = yearAt + 1.1, length = logoAt + 4;
+  const landed = (ax, ay) => {                              // when the photo nearest to this spot reaches its place
+    let best = 0, near = Infinity;
+    cards.forEach((r, i) => { const d = Math.hypot(r.x + r.w / 2 - ax, r.y + r.h / 2 - ay); if (d < near) { near = d; best = i; } });
+    return start + best * step + FLY;
+  };
+  const sprigs = shot.branches.map(b => ({ ...b, at: landed(b.px, b.py) })), items = shot.items.map(o => ({ ...o, at: landed(o.x, o.y) }));
+  const card = (i, px, py, k, turn) => {
+    const r = cards[i]; x.save(); x.translate(px + r.w / 2, py + r.h / 2); x.rotate(turn); x.scale(k, k);
+    x.shadowColor = "rgba(0,0,0,.45)"; x.shadowBlur = r.w * 0.07 * k; x.shadowOffsetY = r.w * 0.03 * k; x.drawImage(r.el, -r.w / 2, -r.h / 2, r.w, r.h); x.restore();
+  };
+  const sheet = (l, alpha, k, dy = 0) => {                    // one see-through sheet, scaled around the middle of what is drawn on it
+    if (alpha <= 0) return; x.save(); x.globalAlpha = Math.min(1, alpha); x.translate(l.cx, l.cy + dy); x.scale(k, k); x.drawImage(l.el, -l.cx, -l.cy); x.restore();
+  };
+  const draw = t => {
+    x.globalAlpha = 1;
+    x.drawImage(shot.plain, 0, 0);
+    for (const b of sprigs) {                                   // as each photo lands, its branches push out from behind it
+      const p = clamp01((t - b.at) / 0.6); if (p <= 0) continue;
+      const k = b.k * easeBack(p), pw = shot.sprite.width * k, ph = shot.sprite.height * k;
+      x.save(); x.translate(b.px, b.py); x.scale(b.dir, 1); x.rotate(b.ang); x.drawImage(shot.sprite, 0, -ph / 2, pw, ph); x.restore();
+    }
+    for (const o of items) {                                    // ... and then its lights pop in
+      const p = clamp01((t - o.at - 0.2) / 0.5); if (p <= 0) continue;
+      const k = easeBack(p); x.save(); x.translate(o.x, o.y); x.scale(k, k); x.translate(-o.x, -o.y); o.draw(x); x.restore();
+    }
+    const flying = [];
+    cards.forEach((r, i) => { const p = (t - start - i * step) / FLY; if (p >= 1) card(i, r.x, r.y, 1, 0); else if (p > 0) flying.push([i, p]); });
+    for (const [i, p] of flying) { const r = cards[i], e = easeOut(p); card(i, from[i][0] + (r.x - from[i][0]) * e, from[i][1] + (r.y - from[i][1]) * e, 2.2 - 1.2 * e, (i % 2 ? 1 : -1) * 0.5 * (1 - e)); }
+    const crown = clamp01((t - starAt) / 0.8);                 // the star comes last on the tree
+    if (crown > 0) sheet({ el: shot.star, cx: shot.starAt[0], cy: shot.starAt[1] }, crown * 2, Math.max(0.05, easeBack(crown)));
+    const turn = clamp01((t - yearAt) / 0.8);
+    for (const l of shot.layers) {
+      if (l.kind === "year") { if (turn > 0) sheet(l, turn * 2, 0.3 + 0.7 * easeBack(turn)); continue; }
+      const p = clamp01((t - (l.kind === "logo" ? logoAt : when.get(l))) / 0.8); if (p <= 0) continue;
+      if (l.kind === "oldYear") sheet(l, p * (1 - turn * 2), 0.6 + 0.4 * easeBack(p) - 0.3 * turn);
+      else if (l.kind === "ribbon") sheet(l, p * 2, 1, (easeBack(p) - 1) * H * 0.12);
+      else if (l.kind === "logo") sheet(l, p * 2, Math.max(0.05, easeBack(p)));
+      else sheet(l, p * 1.6, 0.5 + 0.5 * easeBack(p), (1 - easeOut(p)) * H * 0.03);
+    }
+  };
+  draw(0);
+  return { canvas, length, draw };
+}
+// "Jingle Bells" (J. L. Pierpont, 1857 — public domain), played by the browser itself: a bell melody, a soft bass and sleigh bells
+function jingleBells(ac, out, seconds) {
+  const hz = { C: 523.25, D: 587.33, E: 659.25, F: 698.46, G: 783.99 }, beat = 0.36;
+  const tune = "E1 E1 E2 E1 E1 E2 E1 G1 C1.5 D.5 E4 F1 F1 F1.5 F.5 F1 E1 E1 E.5 E.5 E1 D1 D1 E1 D2 G2 E1 E1 E2 E1 E1 E2 E1 G1 C1.5 D.5 E4 F1 F1 F1.5 F.5 F1 E1 E1 E.5 E.5 G1 G1 F1 D1 C4".split(" ").map(n => [hz[n[0]], Number(n.slice(1))]);
+  const note = (f, t, len, vol, type) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.001, t + len); o.connect(g).connect(out); o.start(t); o.stop(t + len + 0.05); };
+  const noise = ac.createBuffer(1, Math.round(ac.sampleRate * 0.12), ac.sampleRate), d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const shake = (t, vol) => { const src = ac.createBufferSource(), hp = ac.createBiquadFilter(), g = ac.createGain(); src.buffer = noise; hp.type = "highpass"; hp.frequency.value = 6500; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.11); src.connect(hp).connect(g).connect(out); src.start(t); };
+  const start = ac.currentTime + 0.05, end = start + seconds;
+  for (let t = start, i = 0; t < end; i = (i + 1) % tune.length) { const [f, b] = tune[i]; note(f, t, Math.max(0.35, b * beat * 1.3), 0.22, "triangle"); note(f * 2, t, 0.35, 0.06, "sine"); t += b * beat; }
+  for (let t = start, i = 0; t < end; t += beat, i++) { shake(t, i % 2 ? 0.1 : 0.2); if (i % 2 === 0) note(i % 8 < 4 ? 130.81 : 196, t, beat * 1.6, 0.18, "sine"); }
 }
 // every collage style, for the buttons in the collage window (and the 🎨 button on the board)
 const LAYOUTS = [
@@ -2117,11 +2207,11 @@ function heroStrip() {                                       // choose the featu
 function markLayout() {
   onBoardChange();                                    // settings changed in the collage window reach the board tile too (no-op when nothing changed)
   const tree = curLayout === "tree"; $("plateOpt").style.display = $("scaleOpt").style.display = tree && prefs.collageLogo !== false ? "" : "none";
-  $("treeTopBtn").style.display = tree ? "" : "none"; const nTop = treeTop().length; $("treeTopBtn").textContent = "⭐ مين فوق الشجرة" + (nTop ? ` (${nTop})` : "");
+  $("treeTopBtn").style.display = $("videoBtn").style.display = tree ? "" : "none"; const nTop = treeTop().length; $("treeTopBtn").textContent = "⭐ مين فوق الشجرة" + (nTop ? ` (${nTop})` : "");
   $("logoSz").style.display = !tree && prefs.collageLogo !== false ? "inline-flex" : "none";          // the block sizes belong to the grid styles
   heroStrip(); document.querySelectorAll("#lbStyles [data-l]").forEach(b => b.classList.toggle("on", b.dataset.l === curLayout)); }
 $("lbStyles").innerHTML = LAYOUTS.map(l => `<button data-l="${l.id}">${l.label}</button>`).join("") + `<button data-l="again" title="ترتيب جديد بنفس الشكل">🔀 ترتيب جديد</button>`;
-$("lbOpts").innerHTML = `<label><input type="checkbox" id="optLogo"> 🏷️ لوجو في النص</label><span id="logoSz"></span><button id="treeTopBtn" style="display:none"></button><label id="plateOpt" style="display:none"><input type="checkbox" id="optPlate"> ⚪ دايرة بيضا ورا اللوجو</label><label id="scaleOpt" style="display:none">🔍 حجم اللوجو <input type="range" id="optScale" min="50" max="180" step="5" style="vertical-align:middle;width:150px"> <b id="optScaleV"></b></label>`;
+$("lbOpts").innerHTML = `<label><input type="checkbox" id="optLogo"> 🏷️ لوجو في النص</label><span id="logoSz"></span><button id="treeTopBtn" style="display:none"></button><button id="videoBtn" style="display:none">🎬 فيديو</button><label id="plateOpt" style="display:none"><input type="checkbox" id="optPlate"> ⚪ دايرة بيضا ورا اللوجو</label><label id="scaleOpt" style="display:none">🔍 حجم اللوجو <input type="range" id="optScale" min="50" max="180" step="5" style="vertical-align:middle;width:150px"> <b id="optScaleV"></b></label>`;
 { // the picker: tap photos in the order they should sit from the top of the tree (tap again to remove)
   const box = document.createElement("div"); box.id = "topPick"; document.body.append(box);
   let sel = [];
@@ -2144,6 +2234,73 @@ $("lbOpts").innerHTML = `<label><input type="checkbox" id="optLogo"> 🏷️ ل�
 const scaleLbl = () => { $("optScaleV").textContent = $("optScale").value + "%"; };
 $("optScale").value = Math.round((prefs.treeLogoScale || 1) * 100); scaleLbl(); $("optScale").oninput = scaleLbl; $("optScale").onchange = () => { prefs.treeLogoScale = $("optScale").value / 100; savePrefs(); runLayout(curLayout); };
 $("optPlate").checked = !!prefs.treeLogoPlate; $("optPlate").onchange = () => { prefs.treeLogoPlate = $("optPlate").checked; savePrefs(); runLayout(curLayout); };
+// the first video format that really records here: isTypeSupported says yes to some that then fail (AAC sound in some browsers)
+async function recorderType(anim, stream) {
+  const list = ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/mp4;codecs=avc1.640028,opus", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm"].filter(t => MediaRecorder.isTypeSupported(t));
+  for (const t of list) {
+    let size = 0, failed = false;
+    try {
+      const rec = new MediaRecorder(stream, { mimeType: t, videoBitsPerSecond: 8e6 }), done = new Promise(r => rec.onstop = r);
+      rec.ondataavailable = e => size += e.data.size; rec.onerror = () => failed = true; rec.start(100);
+      for (let i = 0; i < 8; i++) { anim.draw(0); await new Promise(r => setTimeout(r, 40)); }
+      if (rec.state !== "inactive") rec.stop(); await Promise.race([done, new Promise(r => setTimeout(r, 2000))]);
+    } catch { failed = true; }
+    if (size && !failed) return t;
+  }
+  return "";
+}
+{ // the window: music, preview while recording, then download
+  const box = document.createElement("div"); box.id = "vid"; document.body.append(box);
+  box.innerHTML = `<h3>🎬 فيديو بناء الشجرة</h3>
+    <label>🎵 المزيكا <select id="vidSong"><option value="default">🎄 مزيكا الكريسماس</option><option value="bells">🔔 Jingle Bells (أجراس)</option><option value="file">ملف من جهازك (صوت أو فيديو)</option><option value="none">من غير مزيكا</option></select>
+    <input type="file" id="vidMusic" accept="audio/*,video/*" style="display:none"></label>
+    <div id="vidView"></div><div id="vidNote"></div>
+    <div class="row"><button id="vidGo" class="primary">ابدأ</button><button id="vidSave" style="display:none">⬇️ تحميل الفيديو</button><button id="vidClose">إغلاق</button></div>`;
+  let job = 0, url = "", ext = "mp4";
+  const note = t => $("vidNote").textContent = t;
+  const reset = () => { job++; if (url) URL.revokeObjectURL(url); url = ""; $("vidView").replaceChildren(); $("vidSave").style.display = "none"; $("vidGo").disabled = false; note(""); };
+  $("videoBtn").onclick = () => { reset(); box.classList.add("open"); };
+  $("vidClose").onclick = () => { reset(); box.classList.remove("open"); };
+  $("vidSong").onchange = () => $("vidMusic").style.display = $("vidSong").value === "file" ? "" : "none";
+  $("vidSave").onclick = () => { const a = document.createElement("a"); a.href = url; a.download = `tree-${Date.now()}.${ext}`; a.click(); };
+  box.addEventListener("keydown", e => e.stopPropagation());        // typing Enter here must not take a photo
+  $("vidGo").onclick = async () => {
+    reset(); const mine = job; $("vidGo").disabled = true; note("⏳ بجهّز…");
+    let ac = null;
+    try {
+      const song = $("vidSong").value; let file = song === "file" ? $("vidMusic").files[0] : null;
+      if (song === "file" && !file) { note("اختار ملف المزيكا الأول"); return; }
+      if (song !== "none") { ac = new AudioContext(); ac.resume(); }                  // created right on the click, or it stays muted
+      const anim = await treeAnimation();
+      if (!anim || mine !== job) return;
+      if (song === "default") file = await fetch("christmas-music.mp3").then(r => r.ok ? r.blob() : null).catch(() => null);     // missing: the bells play instead
+      if (!window.MediaRecorder || !anim.canvas.captureStream) { note("المتصفح ده مش بيسجّل فيديو — جرّب Chrome"); return; }
+      const stream = anim.canvas.captureStream(30);
+      let music = null, fade = null;
+      if (ac) {
+        const dest = ac.createMediaStreamDestination(), gain = ac.createGain(); gain.connect(dest);
+        if (file) { music = ac.createBufferSource(); music.buffer = await ac.decodeAudioData(await file.arrayBuffer()); music.loop = true; music.connect(gain); }
+        else music = { start: () => jingleBells(ac, gain, anim.length) };
+        fade = () => { gain.gain.setValueAtTime(1, ac.currentTime + anim.length - 2); gain.gain.linearRampToValueAtTime(0, ac.currentTime + anim.length); };
+        stream.addTrack(dest.stream.getAudioTracks()[0]);
+      }
+      const type = await recorderType(anim, stream);
+      ext = type.includes("mp4") ? "mp4" : "webm";
+      const rec = new MediaRecorder(stream, { ...(type && { mimeType: type }), videoBitsPerSecond: 8e6 }), chunks = [];
+      rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+      const done = new Promise(r => rec.onstop = r);
+      $("vidView").replaceChildren(anim.canvas); rec.start(500); music?.start(); fade?.();
+      const t0 = performance.now();
+      await new Promise(end => { const frame = () => { const t = (performance.now() - t0) / 1000; if (mine !== job || t >= anim.length) return end(); anim.draw(t); note(`🔴 بيسجّل… ${Math.ceil(anim.length - t)} ثانية — سيب الشاشة دي مفتوحة`); requestAnimationFrame(frame); }; frame(); });
+      rec.stop(); await done; stream.getTracks().forEach(t => t.stop());
+      if (mine !== job) return;
+      url = URL.createObjectURL(new Blob(chunks, { type: type || "video/webm" }));
+      const v = document.createElement("video"); v.src = url; v.controls = true; v.playsInline = true; $("vidView").replaceChildren(v);
+      $("vidSave").style.display = ""; note(ext !== "mp4" ? "✅ الفيديو جاهز (webm)" : ac && !type.includes("mp4a") ? "✅ الفيديو جاهز — الصوت Opus؛ لو مشتغلش في مكان سجّله من Chrome أو Safari" : "✅ الفيديو جاهز");
+    } catch (e) { console.error(e); note("حصل خطأ في الفيديو"); }
+    finally { ac?.close(); if (mine === job) $("vidGo").disabled = false; }
+  };
+}
 function arUi() { $("lbAR").innerHTML = `<span>شكل الصورة:</span>` + AR_OPTS.map(([k, t]) => `<button data-a="${k}" class="${(prefs.collageAR || "auto") === k ? "on" : ""}">${t}</button>`).join(""); }
 $("lbAR").onclick = e => { const b = e.target.closest("[data-a]"); if (!b) return; prefs.collageAR = b.dataset.a; savePrefs(); arUi(); runLayout(curLayout); };
 arUi();
@@ -2278,7 +2435,7 @@ $("manualDel").onclick = deleteLast;
 syncModeUi();
 $("startBtn").onclick = start;
 document.addEventListener("keydown", e => {   // Enter = take a photo (with the 3-2-1 countdown)
-  if (e.key === "Escape") { if ($("topPick").classList.contains("open")) { $("topPick").classList.remove("open"); return; } closeLB(); closePhoneDialog(); closeFindDialog(); $("settings").classList.remove("open"); return; }
+  if (e.key === "Escape") { if ($("vid").classList.contains("open")) { $("vidClose").click(); return; } if ($("topPick").classList.contains("open")) { $("topPick").classList.remove("open"); return; } closeLB(); closePhoneDialog(); closeFindDialog(); $("settings").classList.remove("open"); return; }
   if (e.key !== "Enter" || e.repeat) return;
   e.preventDefault();                          // don't also "click" a focused button
   if (running && !counting && !$("lb").classList.contains("open") && !$("pq").classList.contains("open") && !$("fq").classList.contains("open")) startCountdown(!countOn());

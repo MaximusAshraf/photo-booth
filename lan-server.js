@@ -251,7 +251,7 @@ function handleStats(req, res) {                                       // booth 
 
 // ---------- static files ----------
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css", ".json": "application/json",
-  ".png": "image/png", ".wasm": "application/wasm", ".task": "application/octet-stream", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".md": "text/plain; charset=utf-8" };
+  ".png": "image/png", ".wasm": "application/wasm", ".task": "application/octet-stream", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".mp3": "audio/mpeg", ".md": "text/plain; charset=utf-8" };
 
 function handler(req, res) {
   const url = new URL(req.url, "http://x");
