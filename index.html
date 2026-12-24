@@ -77,6 +77,11 @@
   .modal.open { display:flex; }
   .modal .box { background:#fff; border-radius:18px; padding:22px; width:min(420px, calc(100% - 32px)); text-align:center; max-height:calc(100vh - 32px); overflow:auto; }
   .modal h3 { margin:0 0 12px; color:var(--acc); }
+  #quick .box { text-align:start; }
+  #quick h3, #quickClose { text-align:center; }
+  #quick .qs { display:grid; gap:8px; margin:8px 0 12px; }
+  #quick .warn { background:#fff4d6; border:1px solid #f0d58a; border-radius:12px; padding:10px 12px; font-size:14px; line-height:1.8; margin-bottom:12px; color:#5a4300; }
+  #quickClose { width:100%; }
   .ptabs { display:flex; gap:6px; margin-bottom:12px; }
   .ptabs button { flex:1; font-size:13px; padding:8px 6px; }
   .ptabs button.on { background:var(--acc); color:#fff; font-weight:700; }
@@ -195,12 +200,34 @@
   <img id="hLogoL" alt="logo">
   <h1 id="title">📸 Photo Booth</h1>
   <button id="startBtn" class="primary">شغّل الكاميرا</button>
+  <button id="quickBtn">⚡ إعداد سريع</button>
   <button id="settingsBtn">⚙️ الأوامر والإعدادات</button>
   <button id="findBtn" class="primary">🔎 لاقي صورك (QR)</button>
   <span id="loadMsg" style="color:var(--mut);font-size:14px"></span>
   <span class="spacer"></span>
   <img id="hLogoT" src="logo-it.png" alt="IT Team" title="IT Team — لجنة جمعة / أسقفية الشباب"><!-- fixed credit logo: made by the IT team, not configurable -->
 </header>
+
+<div id="quick" class="modal">
+  <div class="box">
+    <h3>⚡ إعداد سريع</h3>
+    <b>إزاي تشغّل الـ booth</b>
+    <ol class="steps">
+      <li>دوس <b>شغّل الكاميرا</b> وسمّح للمتصفح.</li>
+      <li>اعمل علامة <b>👌</b> قدام الكاميرا (أو دوس <b>Enter</b>) واستنى العد ٣-٢-١.</li>
+      <li>الصورة هتظهر على اللوحة، دوس عليها وهيطلع <b>QR</b> لتحميلها.</li>
+    </ol>
+    <b>٣ حاجات تجهّزها</b>
+    <div class="qs">
+      <button data-quick="logo">🏷️ ارفع لوجو الكولاج</button>
+      <button data-quick="frame">🖼️ ارفع فريم التصوير</button>
+      <div class="hint">الإطار يكون <b>PNG</b> بنسبة <b>2:3</b> (مثلًا <b dir="ltr">1200×1800</b>).</div>
+      <button data-quick="phone">📱 وصّل كاميرا الموبايل</button>
+    </div>
+    <div class="warn">⚠️ قبل توصيل الموبايل:<br>• اللاب والموبايل على <b>نفس شبكة الـ Wi-Fi</b>.<br>• يفضّل الموبايل يكون مشحون <b>أكتر من ٢٠٪</b> (أو على الشاحن)، عشان البطارية الضعيفة ممكن تقطع الاتصال.</div>
+    <button id="quickClose">إغلاق</button>
+  </div>
+</div>
 
 <div id="settings" class="panel">
   <div class="tabs">
@@ -401,6 +428,7 @@
       <li>امسح الـ QR بكاميرا الموبايل وافتح اللينك.</li>
       <li>هيظهر تحذير شهادة (مرة واحدة): <b>متقدّم ← كمّل للموقع</b>.</li>
       <li>اضغط <b>ابدأ البث</b> وسمّح بالكاميرا.</li>
+      <li>خلي الموبايل مشحون <b>أكتر من ٢٠٪</b> أو على الشاحن، عشان الاتصال ميقطعش.</li>
     </ol>
     <div id="pqStatus" class="pill">⏳ مستني الموبايل…</div>
     <div id="pqUrl" dir="ltr"></div>
@@ -2438,6 +2466,17 @@ $("importFile").onchange = () => { const f = [...$("importFile").files]; $("impo
   bw.addEventListener("dragleave", e => { if (e.target === bw) bw.classList.remove("drop"); });
   bw.addEventListener("drop", e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); bw.classList.remove("drop"); importFiles(e.dataTransfer.files, !e.altKey); }); }
 $("settingsBtn").onclick = () => $("settings").classList.toggle("open");
+{ const q = $("quick"), shut = () => q.classList.remove("open");           // the quick-setup window: three shortcuts to the same controls as in the settings
+  const files = { logo: document.querySelector('input[data-logo="center"]'), frame: $("frameFile") };
+  $("quickBtn").onclick = () => q.classList.add("open");
+  $("quickClose").onclick = shut;
+  q.onclick = e => { if (e.target === q) shut(); };
+  for (const b of q.querySelectorAll("[data-quick]")) {
+    const input = files[b.dataset.quick];
+    b.onclick = () => { if (input) input.click(); else { shut(); $("phoneBtn").click(); } };
+    input?.addEventListener("change", () => { if (input.files.length && !b.textContent.startsWith("✅")) b.textContent = "✅ " + b.textContent; });
+  }
+}
 function showTab(name) {
   document.querySelectorAll("#settings .tab").forEach(t => t.classList.toggle("on", t.dataset.tab === name));
   document.querySelectorAll("#settings .pane").forEach(p => p.classList.toggle("on", p.dataset.pane === name));
