@@ -64,7 +64,7 @@
   #board.wide .boardCollage { grid-column:calc(-1 - var(--ls,4)) / -1; }                          /* wide board: on the far side from the newest photo */
   .boardCollage { position:relative; z-index:3; }
   .boardCollage canvas { position:absolute; }
-  .boardCollage canvas.card { border-radius:3px; box-shadow:0 2px 6px rgba(0,0,0,.45); transition:left .9s ease, top .9s ease, width .9s ease, height .9s ease; }
+  .boardCollage canvas.card { border-radius:3px; transition:left .9s ease, top .9s ease, width .9s ease, height .9s ease; }
   .boardCollage canvas.pop { z-index:2; box-shadow:0 0 0 2px #f5c542, 0 6px 18px rgba(0,0,0,.45); }
   .boardCollage canvas.base { inset:0; width:100%; height:100%; object-fit:contain; display:block; border-radius:6px; background:#fff; box-shadow:0 5px 14px rgba(30,45,70,.16), 0 1px 3px rgba(30,45,70,.12); }
   .th.new { animation:drop .7s cubic-bezier(.2,.9,.3,1.15); }
@@ -2082,11 +2082,11 @@ async function makeTreeCollage() {
         const el = document.createElement("canvas"); el.width = cw; el.height = ch; g = el.getContext("2d"); ox = oy = 0;
         (boardShot.rects ||= []).push({ id: list[idx - count + k].id, x: px, y, w: cw, h: ch, el });
       }
-      g.save(); g.imageSmoothingQuality = "high"; const shade = boardShot ? "transparent" : "rgba(0,0,0,.45)"; g.shadowColor = shade; g.shadowBlur = cw * 0.07; g.shadowOffsetY = cw * 0.03;
+      g.save(); g.imageSmoothingQuality = "high";
       if (framed) {
         const wx = ox + AX * k0, wy = oy + AY * k0;
-        g.shadowColor = "transparent"; g.drawImage(img, fx * img.width, fy * img.height, fw * img.width, fh * img.height, wx, wy, AW * k0, AH * k0);
-        g.shadowColor = shade; g.drawImage(frameInfo.canvas, ox, oy, cw, ch);
+        g.drawImage(img, fx * img.width, fy * img.height, fw * img.width, fh * img.height, wx, wy, AW * k0, AH * k0);
+        g.drawImage(frameInfo.canvas, ox, oy, cw, ch);
       } else g.drawImage(img, img.width * 40 / (W + 80), img.height * 40 / (H + 80), img.width * W / (W + 80), img.height * H / (H + 80), ox, oy, cw, ch);
       g.restore();
     }
@@ -2164,7 +2164,7 @@ async function treeAnimation() {                          // -> { canvas, length
   const sprigs = shot.branches.map(b => ({ ...b, at: landed(b.px, b.py) })), items = shot.items.map(o => ({ ...o, at: landed(o.x, o.y) }));
   const card = (i, px, py, k, turn) => {
     const r = cards[i]; x.save(); x.translate(px + r.w / 2, py + r.h / 2); x.rotate(turn); x.scale(k, k);
-    x.shadowColor = "rgba(0,0,0,.45)"; x.shadowBlur = r.w * 0.07 * k; x.shadowOffsetY = r.w * 0.03 * k; x.drawImage(r.el, -r.w / 2, -r.h / 2, r.w, r.h); x.restore();
+    x.drawImage(r.el, -r.w / 2, -r.h / 2, r.w, r.h); x.restore();
   };
   const sheet = (l, alpha, k, dy = 0) => {                    // one see-through sheet, scaled around the middle of what is drawn on it
     if (alpha <= 0) return; x.save(); x.globalAlpha = Math.min(1, alpha); x.translate(l.cx, l.cy + dy); x.scale(k, k); x.drawImage(l.el, -l.cx, -l.cy); x.restore();
