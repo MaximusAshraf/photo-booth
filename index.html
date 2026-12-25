@@ -712,7 +712,7 @@ function fitFor() {                            // default: the picture fills the
 let still = null;                              // a photo from the phone's own camera app: used instead of the live video for one capture
 const srcEl = () => still || video, srcW = () => still ? still.width : video.videoWidth, srcH = () => still ? still.height : video.videoHeight;
 function placement() {
-  const vw = srcW(), vh = srcH(), f = still ? 0 : fitFor();
+  const vw = srcW(), vh = srcH(), f = still && !still.live ? 0 : fitFor();
   const cover = Math.max(AW / vw, AH / vh), contain = Math.min(AW / vw, AH / vh), sc = cover + (contain - cover) * f;
   const dw = Math.min(vw * sc, AW), dh = Math.min(vh * sc, AH), sw = dw / sc, sh = dh / sc;
   return { s: sc, dw, dh, dx: (AW - dw) / 2, dy: (AH - dh) / 2, sx: (vw - sw) / 2, sy: (vh - sh) / 2, sw, sh, visible: (sw * sh) / (vw * vh) };
@@ -852,7 +852,7 @@ function drawHand(lm) {
 }
 
 // ---- state machine ----
-const HOLD_OK_MS = 500, HOLD_DEL_MS = 500, COUNT_FROM = 3, COOLDOWN_MS = 1000;
+const HOLD_OK_MS = 500, HOLD_DEL_MS = 500, COUNT_FROM = 3, COOLDOWN_MS = 2000;
 let okSince = 0, delSince = 0, counting = false, cooldownUntil = 0, lastHandSeen = 0;
 
 const setStatus = (t, g = "") => { if (boardShot && /بجهّز|الكولاج/.test(t)) return; $("statusText").textContent = t; $("statusGesture").textContent = g; };
@@ -1021,9 +1021,7 @@ async function extraShoot(role, instant) {                  // this phone's own 
     do {
       for (let k = quick ? 0 : COUNT_FROM; k > 0; k--) { extraNotify(role, { type: "count", n: k }); await sleep(1000); }
       const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight;
-      const x = c.getContext("2d"), mir = prefs.mirrorBy?.["phone:" + e.facing] ?? (e.facing !== "environment");
-      if (mir) { x.translate(c.width, 0); x.scale(-1, 1); }
-      x.drawImage(v, 0, 0); c.by = "م" + role.slice(5);
+      c.getContext("2d").drawImage(v, 0, 0); c.by = "م" + role.slice(5);
       const keep = { shots, shotS, forceSingle };                                // the booth's own half-finished split card must survive
       splitOv = key; shots = e.shots; shotS = e.shotS; forceSingle = false; still = c;
       const done = capture();                                                     // draws synchronously, then saves: put the booth's state back right away
@@ -1387,6 +1385,11 @@ function loop() {
   requestAnimationFrame(loop);
 }
 
+function shootNow() {                                 // a phone's picture is saved as it is: only its preview is a mirror, so writing behind the people reads the right way round
+  if (prefs.camId !== "phone" || !video.videoWidth) return capture();
+  const c = document.createElement("canvas"); c.width = video.videoWidth; c.height = video.videoHeight; c.getContext("2d").drawImage(video, 0, 0); c.live = true;
+  still = c; try { return capture(); } finally { still = null; }           // capture() draws synchronously, then saves
+}
 function startCountdown(instant = false) {            // instant: no 3-2-1 (countdown toggled off). A split card repeats it for every cell, unless the countdown is off: then each press takes one cell. Hand gestures always count down.
   counting = true; $("bar").style.width = 0;
   const finish = () => { curBy = ""; counting = false; cooldownUntil = performance.now() + COOLDOWN_MS; phoneNotify({ type: "shot" }); };
@@ -1396,7 +1399,7 @@ function startCountdown(instant = false) {            // instant: no 3-2-1 (coun
       if (n > 0) { phoneNotify({ type: "count", n }); $("count").textContent = n--; setStatus(shots.length ? `لقطة ${shots.length + 1} من ${cellRects().length} — خليك جاهز 🙂` : "نزّل إيدك… 🙂"); setTimeout(tick, 1000); }
       else {
         $("count").textContent = "";
-        capture().then(more => { if (more === false && !instant) setTimeout(run, 1500); else finish(); })
+        shootNow().then(more => { if (more === false && !instant) setTimeout(run, 1500); else finish(); })
           .catch(e => { console.error(e); shots = []; setStatus("حصل خطأ في التصوير"); finish(); });
       }
     };
@@ -1424,29 +1427,6 @@ function autoScale() {
   const P = placement(), r = P.sw / AW;                          // source pixels across the window / window width at normal size
   return r >= 1.6 ? 2 : r >= 1.25 ? 1.5 : 1;
 }
-function flash() {                                                        // the moment the picture is taken, not after it is saved
-  const f = $("flash"); f.style.transition = "none"; f.style.opacity = .6;
-  requestAnimationFrame(() => requestAnimationFrame(() => { f.style.transition = "opacity .4s"; f.style.opacity = 0; }));
-}
-const THUMB_W = 640;                                                      // the board shows small copies: full cards are 2500+ pixels wide
-async function thumbUrl(src) {                                            // canvas or bitmap -> blob URL of a small JPEG
-  const c = document.createElement("canvas"); c.width = Math.min(THUMB_W, src.width); c.height = Math.round(src.height * c.width / src.width);
-  const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(src, 0, 0, c.width, c.height);
-  return URL.createObjectURL(await jpegOf(c, 0.85));
-}
-let thumbsBusy = false;
-async function makeThumbs() {                                             // photos without a small copy yet (saved earlier, or added as they are): one at a time, quietly
-  if (thumbsBusy) return; thumbsBusy = true;
-  for (let p; (p = photos.find(q => !q.thumb && !q.noThumb));) {
-    try {
-      const bmp = await createImageBitmap(await (await fetch(p.url)).blob()), url = await thumbUrl(bmp); bmp.close?.();
-      if (!photos.includes(p)) { URL.revokeObjectURL(url); continue; }           // deleted meanwhile
-      p.thumb = url; const img = [...document.querySelectorAll("#board .th img")].find(e => e.src === p.url); if (img) img.src = url;
-    } catch { p.noThumb = true; }
-  }
-  thumbsBusy = false;
-}
-const freePhoto = p => { URL.revokeObjectURL(p.url); if (p.thumb) URL.revokeObjectURL(p.thumb); };
 async function captureShot() {                                         // one cell of a split card; the last one saves the whole card
   const by = still?.by || curBy;
   const R = cellRects(), n = R.length, i = shots.length;
@@ -1455,28 +1435,30 @@ async function captureShot() {                                         // one ce
   }
   const [, , w, h] = R[i], c = document.createElement("canvas"); c.width = Math.round(w * shotS); c.height = Math.round(h * shotS);
   drawCover(c.getContext("2d"), srcEl(), srcW(), srcH(), 0, 0, c.width, c.height, !still && isMirror());
-  flash(); shots.push(c); if (splitOv == null) syncModeUi();
+  shots.push(c); if (splitOv == null) syncModeUi();
+  const f = $("flash"); f.style.transition = "none"; f.style.opacity = .6;
+  requestAnimationFrame(() => { f.style.transition = "opacity .4s"; f.style.opacity = 0; });
   if (shots.length < n) { setStatus(`📸 لقطة ${shots.length} من ${n} ✓` + (countOn() ? "" : " — دوس تاني للي بعدها")); return false; }
   const S = shotS, cv = document.createElement("canvas"); cv.width = W * S; cv.height = H * S;
   renderCard(cv.getContext("2d"), S, false); shots = []; if (splitOv == null) syncModeUi();
-  const print = framePrint(cv, prefs.useFrame && frameState === "ok", S);
-  const [blob, thumb] = await Promise.all([jpegOf(print, 0.92), thumbUrl(print)]);
-  addPhoto(blob, by || undefined, thumb); render(); setStatus("📸 تم التصوير!");
+  const blob = await new Promise(r => framePrint(cv, prefs.useFrame && frameState === "ok", S).toBlob(r, "image/jpeg", 0.92));
+  addPhoto(blob, by || undefined); render(); setStatus("📸 تم التصوير!");
   return true;
 }
 async function capture() {
   if (multiOn()) return captureShot();
   const S = autoScale();                                              // saved size 1268x1868 x S
   const c = document.createElement("canvas"); c.width = W * S; c.height = H * S; const by = still?.by || curBy;
-  renderCard(c.getContext("2d"), S, false); flash();
-  const print = framePrint(c, prefs.useFrame && frameState === "ok", S);
-  const [blob, thumb] = await Promise.all([jpegOf(print, 0.92), thumbUrl(print)]);
-  addPhoto(blob, by, thumb);
+  renderCard(c.getContext("2d"), S, false);
+  const blob = await new Promise(r => framePrint(c, prefs.useFrame && frameState === "ok", S).toBlob(r, "image/jpeg", 0.92));
+  addPhoto(blob, by);
+  const f = $("flash"); f.style.transition = "none"; f.style.opacity = .6;
+  requestAnimationFrame(() => { f.style.transition = "opacity .4s"; f.style.opacity = 0; });
   render(); setStatus("📸 تم التصوير!");
 }
-function addPhoto(blob, by, thumb) {                                             // a finished card (JPEG) -> the board, the browser's storage, the folder copy, the QR share and the face index
+function addPhoto(blob, by) {                                             // a finished card (JPEG) -> the board, the browser's storage, the folder copy, the QR share and the face index
   const rec = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 6), ts: Date.now(), blob, token: rndStr(20), by };
-  photos.push({ id: rec.id, ts: rec.ts, url: URL.createObjectURL(blob), thumb, token: rec.token, by }); sel = photos.length - 1; justAdded = sel;
+  photos.push({ id: rec.id, ts: rec.ts, url: URL.createObjectURL(blob), token: rec.token, by }); sel = photos.length - 1; justAdded = sel;
   dbPut(rec); saveToFolder(rec); { const p = photos[sel]; uploadShare(p).then(ok => { if (ok) { queueIndex(p); notifyOwner(p, { type: "photo", id: p.id, token: p.token }); } }); }
 }
 // ---- the admin adds photos from this computer: "framed" puts each one in the frame like a shot, "as is" adds finished cards untouched ----
@@ -1515,7 +1497,7 @@ function deletePhoto(i) {
   if (pending.has(i)) return; pending.add(i);
   document.querySelector(`#board [data-i="${i}"]`)?.classList.add("gone");
   setTimeout(() => {
-    pending.delete(i); const [gone] = photos.splice(i, 1); freePhoto(gone); dbDel(gone.id); dropShare(gone); notifyOwner(gone, { type: "gone", id: gone.id });
+    pending.delete(i); const [gone] = photos.splice(i, 1); URL.revokeObjectURL(gone.url); dbDel(gone.id); dropShare(gone); notifyOwner(gone, { type: "gone", id: gone.id });
     if (sel === i) sel = Math.min(i, photos.length - 1); else if (sel > i) sel--;
     render();
   }, 350);
@@ -1540,9 +1522,9 @@ function render() {
   if (!photos.length) closeLB(); else if ($("lb").classList.contains("open") && lbMode === "photo") { lbUrl = photos[sel].url; $("latest").src = lbUrl; showShare(); refreshPromoUi(); }
   const multiBy = photos.some(p => p.by && p.by !== "م1");     // the م1 tag only matters once other phones took photos too
   $("board").innerHTML = photos.map((p, i) =>
-    `<div class="th${i === justAdded ? " new" : ""}${i === photos.length - 1 ? " last" : ""}" data-i="${i}" style="--r:${rot(i)}deg"><img src="${p.thumb || p.url}">${p.by && (p.by !== "م1" || multiBy) ? `<span class="by">${p.by}</span>` : ""}${promoIds.has(p.token) ? '<span class="pb" title="في الدعاية">⭐</span>' : ""}<button class="x" data-x="${i}" title="مسح">✕</button></div>`).reverse().join("");
+    `<div class="th${i === justAdded ? " new" : ""}${i === photos.length - 1 ? " last" : ""}" data-i="${i}" style="--r:${rot(i)}deg"><img src="${p.url}">${p.by && (p.by !== "م1" || multiBy) ? `<span class="by">${p.by}</span>` : ""}${promoIds.has(p.token) ? '<span class="pb" title="في الدعاية">⭐</span>' : ""}<button class="x" data-x="${i}" title="مسح">✕</button></div>`).reverse().join("");
   justAdded = -1;
-  onBoardChange(); makeThumbs();
+  onBoardChange();
 }
 
 // ---- per-photo share: a long random link in a QR beside the enlarged photo (needs lan-server.js) ----
@@ -1781,23 +1763,10 @@ function paintBackdrop(x, w, ch, rows) {
     x.fillStyle = g; x.fillRect(0, r * ch, w, ch);
   }
 }
-// JPEG encoding happens in a worker: on the page itself it waits for idle time, which with the camera and hand tracking running means about a second
-const encoder = (() => {
-  try {
-    if (!window.OffscreenCanvas || !window.createImageBitmap) return null;
-    const code = `onmessage = async ({ data: { id, bmp, q } }) => { try { const c = new OffscreenCanvas(bmp.width, bmp.height); c.getContext("2d").drawImage(bmp, 0, 0); bmp.close(); postMessage({ id, blob: await c.convertToBlob({ type: "image/jpeg", quality: q }) }); } catch { postMessage({ id }); } };`;
-    const w = new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" }))), waiting = new Map(); let next = 0;
-    w.onmessage = ({ data }) => { waiting.get(data.id)?.(data.blob); waiting.delete(data.id); };
-    w.onerror = () => { waiting.forEach(done => done()); waiting.clear(); };
-    return async (c, q) => {
-      const bmp = await createImageBitmap(c), id = ++next;                     // the picture as it is right now
-      return new Promise(done => { const t = setTimeout(() => done(), 8000); waiting.set(id, blob => { clearTimeout(t); done(blob); }); w.postMessage({ id, bmp, q }, [bmp]); });
-    };
-  } catch { return null; }
-})();
-async function jpegOf(c, q) {
-  const blob = await encoder?.(c, q).catch(() => null);
-  return blob || new Promise(r => c.toBlob(r, "image/jpeg", q));               // no worker here: the slower way
+function jpegOf(c, q) {                              // toBlob waits for the browser to be idle (seconds, with the camera running); OffscreenCanvas encodes right away
+  if (!window.OffscreenCanvas) return new Promise(r => c.toBlob(r, "image/jpeg", q));
+  const o = new OffscreenCanvas(c.width, c.height); o.getContext("2d").drawImage(c, 0, 0);
+  return o.convertToBlob({ type: "image/jpeg", quality: q });
 }
 async function showCollage(c, n, name) {           // canvas -> JPEG -> lightbox with a download button
   if (!boardShot && postShape() !== "auto" && Math.abs(c.width / c.height / targetAR() - 1) > 0.02) {      // styles that did not shape themselves: put the picture on paper of the exact post shape
@@ -2498,7 +2467,7 @@ $("shareBtn").onclick = async () => {                                   // syste
 };
 $("dl").onclick = () => { if (!lbUrl) return; const a = document.createElement("a"); a.href = lbUrl; a.download = lbName; a.click(); };
 $("delSel").onclick = () => { deletePhoto(sel); closeLB(); };
-$("clearAll").onclick = () => { if (photos.length && confirm(`مسح كل الصور (${photos.length})؟`)) { photos.forEach(p => { freePhoto(p); dropShare(p); notifyOwner(p, { type: "gone", id: p.id }); }); photos.length = 0; sel = -1; dbClear(); render(); setStatus("🗑️ اتمسحوا كلهم"); } };
+$("clearAll").onclick = () => { if (photos.length && confirm(`مسح كل الصور (${photos.length})؟`)) { photos.forEach(p => { URL.revokeObjectURL(p.url); dropShare(p); notifyOwner(p, { type: "gone", id: p.id }); }); photos.length = 0; sel = -1; dbClear(); render(); setStatus("🗑️ اتمسحوا كلهم"); } };
 $("gestDel").checked = prefs.gestDel !== false; $("gestDelLock").checked = prefs.gestDelLock !== false;
 $("gestDel").onchange = () => { prefs.gestDel = $("gestDel").checked; savePrefs(); delSince = 0; setStatus(prefs.gestDel ? "المسح بالإيماءة شغّال 👎" : "المسح بالإيماءة اتقفل"); };
 $("gestDelLock").onchange = () => { prefs.gestDelLock = $("gestDelLock").checked; savePrefs(); };
