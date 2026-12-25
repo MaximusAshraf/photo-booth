@@ -5,7 +5,6 @@
 //   * relays WebRTC signaling so a phone can send its camera to the booth over the Wi-Fi
 // Run:  node lan-server.js
 const http = require("http"), https = require("https"), fs = require("fs"), path = require("path"), os = require("os"), crypto = require("crypto");
-const { execFileSync } = require("child_process");
 
 const ROOT = __dirname;
 const HTTP_PORT = +process.env.PORT || 8765, HTTPS_PORT = +process.env.HTTPS_PORT || 8443;
@@ -13,23 +12,51 @@ const DATA = process.env.PB_DATA || ROOT;                         // where the c
 fs.mkdirSync(DATA, { recursive: true });
 const CERT_DIR = path.join(DATA, "cert");
 
-function lanIp() {
-  const nets = os.networkInterfaces();
-  const names = Object.keys(nets).sort((a, b) => (/^en0$/.test(b) - /^en0$/.test(a)) || a.localeCompare(b));
-  for (const name of names) for (const n of nets[name] || []) if (n.family === "IPv4" && !n.internal) return n.address;
-  return null;
+// The address phones use: real Wi-Fi/Ethernet first; virtual adapters (VirtualBox, VMware, Hyper-V/WSL, VPNs) and self-assigned addresses only if nothing else exists.
+const VIRTUAL_NAME = /vethernet|virtual|vmware|vmnet|vbox|wsl|hyper-v|docker|tailscale|zerotier|hamachi|wireguard|openvpn|vpn|\btap\b|\btun\b|^utun|^bridge|^br-|bluetooth/i;
+const VIRTUAL_MAC = /^(0a:00:27|08:00:27|00:50:56|00:0c:29|00:05:69|00:15:5d)/i;
+function lanIp(nets = os.networkInterfaces()) {
+  const found = [];
+  for (const name of Object.keys(nets)) for (const n of nets[name] || []) {
+    if (n.family !== "IPv4" || n.internal) continue;
+    const bad = VIRTUAL_NAME.test(name) || VIRTUAL_MAC.test(n.mac || "") || n.address.startsWith("169.254.");
+    found.push({ name, address: n.address, rank: bad ? 3 : /^en0$|wi-?fi|wlan|wireless/i.test(name) ? 0 : 1 });
+  }
+  found.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
+  return found[0]?.address || null;
 }
 const IP = lanIp();
 
 // ---------- self-signed certificate (phones will show a one-time warning) ----------
+// Written with Node alone (no openssl program: Windows does not have one).
+function makeCert(ip) {
+  const der = (tag, ...parts) => {
+    const body = Buffer.concat(parts), n = body.length;
+    const len = n < 128 ? [n] : n < 256 ? [0x81, n] : [0x82, n >> 8, n & 255];
+    return Buffer.concat([Buffer.from([tag, ...len]), body]);
+  };
+  const seq = (...p) => der(0x30, ...p), oid = hex => der(0x06, Buffer.from(hex, "hex"));
+  const time = ms => der(0x17, Buffer.from(new Date(ms).toISOString().replace(/[-:T]|\.\d+/g, "").slice(2)));   // YYMMDDHHMMSSZ
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const algorithm = seq(oid("2a864886f70d01010b"), der(0x05));                    // sha256WithRSAEncryption
+  const name = seq(der(0x31, seq(oid("550403"), der(0x0c, Buffer.from("photo-booth")))));
+  const serial = crypto.randomBytes(16); serial[0] = (serial[0] & 0x7f) | 0x40;   // positive, no leading zero
+  const ips = ["127.0.0.1", ...(ip ? [ip] : [])].map(a => der(0x87, Buffer.from(a.split(".").map(Number))));
+  const altNames = seq(oid("551d11"), der(0x04, seq(der(0x82, Buffer.from("localhost")), ...ips)));
+  const usage = seq(oid("551d25"), der(0x04, seq(oid("2b06010505070301"))));      // serverAuth
+  const day = 864e5, now = Date.now();
+  const tbs = seq(der(0xa0, der(0x02, Buffer.from([2]))), der(0x02, serial), algorithm, name, seq(time(now - day), time(now + 824 * day)), name,
+    publicKey.export({ type: "spki", format: "der" }), der(0xa3, seq(altNames, usage)));
+  const cert = seq(tbs, algorithm, der(0x03, Buffer.from([0]), crypto.sign("sha256", tbs, privateKey)));
+  return { key: privateKey.export({ type: "pkcs8", format: "pem" }), cert: `-----BEGIN CERTIFICATE-----\n${cert.toString("base64").match(/.{1,64}/g).join("\n")}\n-----END CERTIFICATE-----\n` };
+}
 function ensureCert() {
   fs.mkdirSync(CERT_DIR, { recursive: true });
   const key = path.join(CERT_DIR, "key.pem"), cert = path.join(CERT_DIR, "cert.pem"), ipFile = path.join(CERT_DIR, "ip.txt");
   const same = fs.existsSync(key) && fs.existsSync(cert) && fs.existsSync(ipFile) && fs.readFileSync(ipFile, "utf8") === String(IP);
   if (!same) {
-    const cnf = path.join(CERT_DIR, "openssl.cnf");
-    fs.writeFileSync(cnf, `[req]\ndistinguished_name=dn\nx509_extensions=v3\nprompt=no\n[dn]\nCN=photo-booth\n[v3]\nsubjectAltName=@alt\n[alt]\nDNS.1=localhost\nIP.1=127.0.0.1\n${IP ? `IP.2=${IP}\n` : ""}`);
-    execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "825", "-config", cnf], { stdio: "ignore" });
+    const made = makeCert(IP);
+    fs.writeFileSync(key, made.key, { mode: 0o600 }); fs.writeFileSync(cert, made.cert);
     fs.writeFileSync(ipFile, String(IP));
   }
   return { key: fs.readFileSync(key), cert: fs.readFileSync(cert) };
@@ -251,7 +278,7 @@ function handleStats(req, res) {                                       // booth 
 
 // ---------- static files ----------
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css", ".json": "application/json",
-  ".png": "image/png", ".wasm": "application/wasm", ".task": "application/octet-stream", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".mp3": "audio/mpeg", ".md": "text/plain; charset=utf-8" };
+  ".png": "image/png", ".wasm": "application/wasm", ".task": "text/plain", ".onnx": "text/plain", ".weights": "text/plain", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".mp3": "audio/mpeg", ".md": "text/plain; charset=utf-8" };
 
 function handler(req, res) {
   const url = new URL(req.url, "http://x");
@@ -265,6 +292,9 @@ function handler(req, res) {
   if (url.pathname === "/api/find") return handleFind(req, res);
   if (url.pathname === "/api/stats") return handleStats(req, res);
   if (url.pathname === "/api/promo") return handlePromo(req, res);
+  if (url.pathname === "/api/music") return fs.readFile(path.join(ROOT, "christmas-music.mp3"), (err, data) => {   // the video's song as plain text: download managers (IDM on Windows) take over .mp3 requests and the page gets nothing
+    res.writeHead(err ? 404 : 200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache" }); res.end(err ? "not found" : data.toString("base64"));
+  });
   if (parts[0] === "p" && TOKEN_RE.test(parts[1] || "") && parts.length === 2) { req.url = "/p.html"; return handler(req, res); }
   if (url.pathname === "/info") {
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -299,7 +329,9 @@ httpServer.listen(HTTP_PORT, () => {
   if (process.env.PB_OPEN) openBrowser(`http://localhost:${HTTP_PORT}`);
 });
 try {
-  https.createServer(ensureCert(), handler).listen(HTTPS_PORT, () => {
+  const httpsServer = https.createServer(ensureCert(), handler);
+  httpsServer.on("error", e => console.error(`Phones cannot connect: port ${HTTPS_PORT} is not available (${e.code}). Close the program that uses it and start again.`));
+  httpsServer.listen(HTTPS_PORT, () => {
     console.log(`Phones: https://${IP || "<your-ip>"}:${HTTPS_PORT}   (the browser shows a one-time warning: Advanced → continue)`);
     if (!IP) console.log("! no Wi-Fi/LAN address found — connect the Mac to the network first");
   });

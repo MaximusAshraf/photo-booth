@@ -7,7 +7,7 @@
 <script>
 const BASE = new URL("vendor/face/", location.href).href;
 const HUMAN_JS = BASE + "human.js";
-const HUMAN_MODELS = BASE + "human-models/";
+const HUMAN_MODELS = BASE + "align-models/";      // .weights, not .bin: download managers (IDM on Windows) take .bin files away from the page
 const ORT_BASE = BASE + "ort/";
 const ARC_URL = BASE + "arcface-mbf.onnx";            // ArcFace MobileFaceNet (InsightFace w600k_mbf)
 const SIZES = { humanJs: 1583413, ortJs: 540029, ortWasm: 10550433, arc: 13616099, humanModels: 2191769 };
@@ -27,7 +27,7 @@ function post(force) {
 async function getBuf(url, key, text) {
   label = text; post(true);
   let cache = null;
-  try { cache = await caches.open("pb-face-models-v1"); const hit = await cache.match(url); if (hit) { const b = await hit.arrayBuffer(); done[key] = SIZES[key]; post(true); return b; } } catch {}
+  try { cache = await caches.open("pb-face-models-v1"); const hit = await cache.match(url); const b = hit && await hit.arrayBuffer(); if (b?.byteLength) { done[key] = SIZES[key]; post(true); return b; } } catch {}
   const resp = await fetch(url);
   if (!resp.ok) throw new Error("Could not load: " + url.split("/").pop());
   const total = Number(resp.headers.get("content-length")) || SIZES[key];
@@ -38,6 +38,7 @@ async function getBuf(url, key, text) {
     chunks.push(value); got += value.length;
     done[key] = Math.min(SIZES[key], Math.round(got / total * SIZES[key])); post(false);
   }
+  if (!got) throw new Error("Empty file (a download manager took it?): " + url.split("/").pop());      // never keep an empty copy
   const buf = new Uint8Array(got); let o = 0; for (const c of chunks) { buf.set(c, o); o += c.length; }
   done[key] = SIZES[key]; post(true);
   try { if (cache) await cache.put(url, new Response(buf.buffer.slice(0))); } catch {}
