@@ -15,17 +15,34 @@ const CERT_DIR = path.join(DATA, "cert");
 // The address phones use: real Wi-Fi/Ethernet first; virtual adapters (VirtualBox, VMware, Hyper-V/WSL, VPNs) and self-assigned addresses only if nothing else exists.
 const VIRTUAL_NAME = /vethernet|virtual|vmware|vmnet|vbox|wsl|hyper-v|docker|tailscale|zerotier|hamachi|wireguard|openvpn|vpn|\btap\b|\btun\b|^utun|^bridge|^br-|bluetooth/i;
 const VIRTUAL_MAC = /^(0a:00:27|08:00:27|00:50:56|00:0c:29|00:05:69|00:15:5d)/i;
-function lanIp(nets = os.networkInterfaces()) {
-  const found = [];
+function lanAddresses() {      // -> [{ name, address, rank }], best first; rank 3 = virtual or self-assigned
+  const found = []; let nets = {}; try { nets = os.networkInterfaces(); } catch {}      // the system can refuse for a moment while the network changes
   for (const name of Object.keys(nets)) for (const n of nets[name] || []) {
     if (n.family !== "IPv4" || n.internal) continue;
     const bad = VIRTUAL_NAME.test(name) || VIRTUAL_MAC.test(n.mac || "") || n.address.startsWith("169.254.");
     found.push({ name, address: n.address, rank: bad ? 3 : /^en0$|wi-?fi|wlan|wireless/i.test(name) ? 0 : 1 });
   }
   found.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
-  return found[0]?.address || null;
+  return found;
 }
-const IP = lanIp();
+let IP = lanAddresses()[0]?.address || null, httpsServer = null, nextIp = null;
+// The laptop moved to another network: use the new address without a restart (the page asks /info and redraws its QR codes).
+// By itself (every 4 s) it moves only when the address in use is gone and the new one was seen twice; force = the button in the phone window: take the best address now.
+function checkNetwork(force) {
+  const all = lanAddresses(), best = all[0];
+  if (!best || best.address === IP) { nextIp = null; return; }                      // offline: keep the last address until there is a new one
+  if (IP && best.address.startsWith("169.254.")) return;                           // Wi-Fi is still connecting
+  if (!force) {
+    const now = all.find(a => a.address === IP);
+    if (now && (now.rank < 3 || best.rank === 3)) { nextIp = null; return; }
+    if (IP && best.rank === 3) return;                                            // only a virtual adapter is left: wait for the real one
+    if (nextIp !== best.address) { nextIp = best.address; return; }
+  }
+  IP = best.address; nextIp = null;
+  try { httpsServer?.setSecureContext(ensureCert()); } catch (e) { console.error("Could not renew the certificate:", e.message); }
+  console.log(`Network changed. Phones: https://${IP}:${HTTPS_PORT}`);
+}
+setInterval(checkNetwork, 4000, false);
 
 // ---------- self-signed certificate (phones will show a one-time warning) ----------
 // Written with Node alone (no openssl program: Windows does not have one).
@@ -297,8 +314,9 @@ function handler(req, res) {
   });
   if (parts[0] === "p" && TOKEN_RE.test(parts[1] || "") && parts.length === 2) { req.url = "/p.html"; return handler(req, res); }
   if (url.pathname === "/info") {
+    if (url.searchParams.has("refresh")) checkNetwork(true);
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    return res.end(JSON.stringify({ ip: IP, httpsPort: HTTPS_PORT, httpPort: HTTP_PORT }));
+    return res.end(JSON.stringify({ ip: IP, online: lanAddresses().some(a => !a.address.startsWith("169.254.")), httpsPort: HTTPS_PORT, httpPort: HTTP_PORT }));
   }
   let rel = decodeURIComponent(url.pathname); if (rel.endsWith("/")) rel += "index.html";
   const file = path.normalize(path.join(ROOT, rel));
@@ -329,7 +347,7 @@ httpServer.listen(HTTP_PORT, () => {
   if (process.env.PB_OPEN) openBrowser(`http://localhost:${HTTP_PORT}`);
 });
 try {
-  const httpsServer = https.createServer(ensureCert(), handler);
+  httpsServer = https.createServer(ensureCert(), handler);
   httpsServer.on("error", e => console.error(`Phones cannot connect: port ${HTTPS_PORT} is not available (${e.code}). Close the program that uses it and start again.`));
   httpsServer.listen(HTTPS_PORT, () => {
     console.log(`Phones: https://${IP || "<your-ip>"}:${HTTPS_PORT}   (the browser shows a one-time warning: Advanced → continue)`);

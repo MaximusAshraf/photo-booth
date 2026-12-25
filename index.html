@@ -93,6 +93,8 @@
   #pqCode svg { width:300px; height:300px; max-width:100%; }
   .steps { text-align:right; font-size:13.5px; line-height:1.8; color:var(--mut); margin:12px 0; padding-inline-start:20px; }
   #pqUrl { font-size:11px; color:var(--mut); word-break:break-all; margin-bottom:10px; user-select:all; }
+  #pqNet { font-size:12px; padding:6px 12px; margin:0 4px 10px; }
+  #netBar { position:fixed; top:14px; left:50%; transform:translateX(-50%); z-index:9999; display:none; max-width:92vw; padding:12px 20px; border-radius:14px; background:#14532d; color:#fff; font-size:16px; text-align:center; box-shadow:0 6px 24px rgba(0,0,0,.3); cursor:pointer; }
   .pill { display:inline-block; padding:7px 14px; border-radius:20px; background:var(--btn); font-size:14px; margin-bottom:12px; }
   .pill.ok { background:#e8f7ee; color:#14532d; }
 
@@ -378,6 +380,7 @@
         <button id="importBtn" class="primary" title="ضيف صور من الكمبيوتر وحطها في الفريم">📤 رفع صور بالفريم</button>
         <button id="importRawBtn" title="ضيف صور جاهزة (كروت متصممة) من غير ما نحط عليها فريم">📥 رفع كما هي</button>
         <input id="importFile" type="file" accept="image/*" multiple hidden>
+        <button id="zipAll" title="نزّل كل صور اللوحة في ملف ZIP واحد" style="display:none">⬇️ تحميل الكل</button>
         <button id="clearAll" class="danger" style="display:none">مسح الكل</button>
       </div>
     </div>
@@ -432,6 +435,7 @@
     </ol>
     <div id="pqStatus" class="pill">⏳ مستني الموبايل…</div>
     <div id="pqUrl" dir="ltr"></div>
+    <button id="pqNet" class="m-lan" title="لو اللاب اتنقل لشبكة تانية والـ QR مش شغال">🔄 تحديث الشبكة</button>
     <button id="pqClose">إغلاق</button>
   </div>
 </div>
@@ -1518,7 +1522,7 @@ function render() {
   $("n").textContent = photos.length;
   if (sel >= photos.length) sel = photos.length - 1;
   $("empty").style.display = photos.length ? "none" : "flex";
-  $("clearAll").style.display = $("collageBtn3").style.display = photos.length ? "inline-block" : "none";
+  $("clearAll").style.display = $("zipAll").style.display = $("collageBtn3").style.display = photos.length ? "inline-block" : "none";
   if (!photos.length) closeLB(); else if ($("lb").classList.contains("open") && lbMode === "photo") { lbUrl = photos[sel].url; $("latest").src = lbUrl; showShare(); refreshPromoUi(); }
   const multiBy = photos.some(p => p.by && p.by !== "م1");     // the م1 tag only matters once other phones took photos too
   $("board").innerHTML = photos.map((p, i) =>
@@ -2496,6 +2500,41 @@ $("shareBtn").onclick = async () => {                                   // syste
 };
 $("dl").onclick = () => { if (!lbUrl) return; const a = document.createElement("a"); a.href = lbUrl; a.download = lbName; a.click(); };
 $("delSel").onclick = () => { deletePhoto(sel); closeLB(); };
+// ---- every photo on the board in one ZIP (plain "stored" ZIP: JPEGs do not compress). The photos stay on disk as blobs, so hundreds of them do not fill the memory ----
+const crcT = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n; });
+const crc32 = u8 => { let c = -1; for (let i = 0; i < u8.length; i++) c = crcT[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+async function zipPhotos(list, progress) {                  // -> { zip, count }
+  const enc = new TextEncoder(), parts = [], dir = [], two = n => String(n).padStart(2, "0"); let off = 0, count = 0;
+  for (const p of list) {
+    progress(count + 1);
+    let blob, crc; try { blob = await (await fetch(p.url)).blob(); crc = crc32(new Uint8Array(await blob.arrayBuffer())); } catch (e) { console.warn("zip: photo skipped", e); continue; }
+    const d = new Date(p.ts || Date.now()), ext = { "image/png": "png", "image/webp": "webp" }[blob.type] || "jpg";
+    const nm = enc.encode(`photo-${String(++count).padStart(3, "0")}_${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}_${two(d.getHours())}-${two(d.getMinutes())}.${ext}`);
+    const time = d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1, day = d.getFullYear() - 1980 << 9 | d.getMonth() + 1 << 5 | d.getDate();
+    const h = new DataView(new ArrayBuffer(30)), c = new DataView(new ArrayBuffer(46));
+    h.setUint32(0, 0x04034b50, true); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true);
+    for (const [v, at] of [[h, 4], [c, 6]]) {                 // the same fields in the file header and in the directory
+      v.setUint16(at, 20, true); v.setUint16(at + 2, 0x0800, true); v.setUint16(at + 6, time, true); v.setUint16(at + 8, day, true);
+      v.setUint32(at + 10, crc, true); v.setUint32(at + 14, blob.size, true); v.setUint32(at + 18, blob.size, true); v.setUint16(at + 22, nm.length, true);
+    }
+    c.setUint32(42, off, true); parts.push(h, nm, blob); dir.push(c, nm); off += 30 + nm.length + blob.size;
+  }
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, count, true); e.setUint16(10, count, true); e.setUint32(12, dir.reduce((a, b) => a + b.byteLength, 0), true); e.setUint32(16, off, true);
+  return { zip: new Blob([...parts, ...dir, e], { type: "application/zip" }), count };
+}
+$("zipAll").onclick = async () => {
+  const b = $("zipAll"), label = b.textContent, list = [...photos]; if (!list.length) return;
+  b.blur(); b.disabled = true;                               // blur: the next Enter takes a photo, it does not download again
+  try {
+    const { zip, count } = await zipPhotos(list, i => b.textContent = `⏳ بجهّز ${i} من ${list.length}`);
+    if (!count) { setStatus("⚠️ مقدرتش أقرا الصور"); return; }
+    const a = document.createElement("a"), d = new Date(); a.href = URL.createObjectURL(zip); a.download = `photo-booth-${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}.zip`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    setStatus(count === list.length ? `⬇️ ${count} صورة في ملف ZIP` : `⚠️ الملف فيه ${count} من ${list.length} صورة`);
+  } catch (e) { console.error(e); setStatus("⚠️ حصل خطأ في تجهيز الملف"); }
+  finally { b.textContent = label; b.disabled = false; }
+};
 $("clearAll").onclick = () => { if (photos.length && confirm(`مسح كل الصور (${photos.length})؟`)) { photos.forEach(p => { URL.revokeObjectURL(p.url); dropShare(p); notifyOwner(p, { type: "gone", id: p.id }); }); photos.length = 0; sel = -1; dbClear(); render(); setStatus("🗑️ اتمسحوا كلهم"); } };
 $("gestDel").checked = prefs.gestDel !== false; $("gestDelLock").checked = prefs.gestDelLock !== false;
 $("gestDel").onchange = () => { prefs.gestDel = $("gestDel").checked; savePrefs(); delSince = 0; setStatus(prefs.gestDel ? "المسح بالإيماءة شغّال 👎" : "المسح بالإيماءة اتقفل"); };
@@ -2535,7 +2574,31 @@ $("frameReset").onclick = async () => {
 applyVisibility();   // after everything above exists (calling it earlier hit a not-yet-initialized const)
 // ---- restore saved photos + folder on load ----
 initFrame();
-detectLan().then(() => { if (lan?.ip) { connectPhoneSignal(); loadPromo(); } refreshFindUi(); indexAll(); });   // listen for a phone even before the dialog is opened
+const lanReady = () => { if (lan?.ip) { connectPhoneSignal(); loadPromo(); } refreshFindUi(); indexAll(); };
+detectLan().then(lanReady);   // listen for a phone even before the dialog is opened
+// ---- the laptop moved to another network: the server follows by itself, and every QR on screen is drawn again ----
+const netBar = document.createElement("div"); netBar.id = "netBar"; document.body.append(netBar); netBar.onclick = () => netBar.style.display = "none";
+let netTimer = 0;
+async function checkLan(refresh) {                          // -> "changed" | "same" | "offline" | "" (no server)
+  let j; try { const r = await fetch("/info" + (refresh ? "?refresh=1" : ""), { cache: "no-store" }); if (!r.ok) return ""; j = await r.json(); } catch { return ""; }
+  if (!j || !("ip" in j)) return "";
+  const before = lan?.ip; if (!j.ip || j.ip === before) return j.online === false ? "offline" : "same";
+  lan = j;
+  if (!before) lanReady();
+  else {
+    refreshFindUi(); if ($("fq").classList.contains("open")) openFindDialog();
+    if ($("lb").classList.contains("open")) showShare();
+    if ($("pq").classList.contains("open") && $("pq").dataset.mode === "lan") startLan();
+    netBar.textContent = "🌐 الشبكة اتغيرت — امسح الـ QR من جديد بالموبايل"; netBar.style.display = "block"; clearTimeout(netTimer); netTimer = setTimeout(() => netBar.style.display = "none", 15000);
+  }
+  return "changed";
+}
+if (location.protocol.startsWith("http")) setInterval(checkLan, 5000, false);
+$("pqNet").onclick = async () => {
+  $("pqNet").disabled = true; const r = await checkLan(true); $("pqNet").disabled = false;
+  setPhoneStatus(r === "changed" ? "✓ الشبكة اتحدّثت — امسح الـ QR الجديد" : r === "same" ? "✓ العنوان مظبوط: " + lan.ip : r === "offline" ? "⚠️ اللاب مش متوصل بشبكة" : "⚠️ السيرفر مش شغال", r === "changed" || r === "same");
+  setTimeout(() => { if ($("pq").classList.contains("open") && $("pq").dataset.mode === "lan") slotStatus(); }, 4000);
+};
 $("pickDir").style.display = hasPicker ? "" : "none";
 $("pickDir").onclick = async () => {
   try {
