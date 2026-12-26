@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="google" content="notranslate">
+<title>تطبيق الكاميرا — Photo Booth</title>
+<style>
+  * { box-sizing:border-box; margin:0; }
+  [hidden] { display:none !important; }
+  body { min-height:100vh; color:#0f2745; background:#eaf1fa; font-family:system-ui,Arial,sans-serif; padding:22px 14px; }
+  .card { background:#fff; border-radius:22px; padding:20px 18px; max-width:480px; margin:0 auto 14px; display:grid; gap:12px; line-height:1.7; }
+  h1 { font-size:21px; text-align:center; } h2 { font-size:17px; } p, li { font-size:15px; color:#42587a; } ol { padding-inline-start:20px; }
+  a.btn { display:block; text-align:center; text-decoration:none; font-weight:800; font-size:18px; padding:15px; border-radius:16px; background:#e6eef8; color:#0f2745; }
+  a.main { background:#0b4a8a; color:#fff; }
+</style>
+</head>
+<body>
+<div class="card"><h1>📷 صوّر بكاميرا الموبايل العادية</h1><p>كل صورة تصوّرها بتروح للـ booth لوحدها وتتحط في الفريم.</p></div>
+<div class="card" id="ok" hidden>
+  <h2>1. أول مرة بس: ثبّت التطبيق</h2>
+  <a class="btn" href="app/booth-camera.apk" download="booth-camera.apk">⬇️ نزّل التطبيق</a>
+  <p>افتح الملف بعد التحميل. لو أندرويد سألك، اسمح للمتصفح بتثبيت التطبيقات.</p>
+  <h2>2. وصّله بالـ booth ده</h2>
+  <a class="btn main" id="go">▶️ ابدأ مع الـ booth ده</a>
+  <p id="no" hidden>التطبيق ما فتحش؟ ثبّته الأول من الزرار اللي فوق، وبعدين دوس هنا تاني.</p>
+</div>
+<div class="card" id="ios" hidden><p>التطبيق ده لأندرويد بس. على iPhone استخدم QR «سريع» من نافذة كاميرا الموبايل على اللاب.</p></div>
+<div class="card" id="bad" hidden><p>اللينك ناقص. امسح الـ QR من الـ booth تاني.</p></div>
+<script>
+const q = new URLSearchParams(location.search), room = q.get("room") || "", port = q.get("port") || "", fp = q.get("fp") || "", $ = id => document.getElementById(id);
+const good = /^[a-z0-9]{4,40}$/.test(room) && /^\d{2,5}$/.test(port) && /^[a-f0-9]{64}$/.test(fp);
+$(!good ? "bad" : /iPhone|iPad/.test(navigator.userAgent) ? "ios" : "ok").hidden = false;
+if (good) {
+  $("go").href = `intent://pair?host=${location.hostname}&port=${port}&room=${room}&fp=${fp}#Intent;scheme=photobooth;package=com.itteam.boothcamera;end`;
+  $("go").onclick = () => setTimeout(() => { if (document.visibilityState === "visible") $("no").hidden = false; }, 1500);
+}
+</script>
+</body>
+</html>

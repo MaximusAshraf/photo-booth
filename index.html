@@ -67,7 +67,9 @@
   .boardCollage canvas.card { border-radius:3px; transition:left .9s ease, top .9s ease, width .9s ease, height .9s ease; }
   .boardCollage canvas.pop { z-index:2; box-shadow:0 0 0 2px #f5c542, 0 6px 18px rgba(0,0,0,.45); }
   .boardCollage canvas.base { inset:0; width:100%; height:100%; object-fit:contain; display:block; border-radius:6px; background:#fff; box-shadow:0 5px 14px rgba(30,45,70,.16), 0 1px 3px rgba(30,45,70,.12); }
-  .th.new { animation:drop .7s cubic-bezier(.2,.9,.3,1.15); }
+  .th.wait { display:flex; flex-direction:column; gap:6px; align-items:center; justify-content:center; text-align:center; background:var(--bar); border-radius:8px; cursor:default; }
+  .th.wait span { font-size:30px; } .th.wait small { font-size:11px; padding:0 6px; color:var(--fg); }
+  .th.newnimation:drop .7s cubic-bezier(.2,.9,.3,1.15); }
   @keyframes drop { from { opacity:0; transform:translate(-120px,-30px) scale(1.35) rotate(-10deg); } }
   .gone { animation:gone .35s forwards; }
   @keyframes gone { to { opacity:0; transform:scale(.6) rotate(-6deg); } }
@@ -85,7 +87,7 @@
   .ptabs { display:flex; gap:6px; margin-bottom:12px; }
   .ptabs button { flex:1; font-size:13px; padding:8px 6px; }
   .ptabs button.on { background:var(--acc); color:#fff; font-weight:700; }
-  .modal[data-mode="p2p"] .m-lan, .modal[data-mode="lan"] .m-p2p { display:none; }
+  .modal[data-mode="p2p"] .m-lan, .modal[data-mode="lan"] .m-p2p, .modal[data-mode="p2p"] .m-app, .modal[data-mode="lan"] .m-app, .modal[data-mode="app"] .m-lan:not(.m-app), .modal[data-mode="app"] .m-p2p { display:none; }
   #pqCam { width:100%; max-height:150px; object-fit:cover; border-radius:12px; background:#0b1b2e; transform:scaleX(-1); margin:0 0 10px; }
   #fqCode svg { width:300px; height:300px; max-width:100%; }
   #fqUrl { font-size:12px; color:var(--mut); word-break:break-all; margin:6px 0 10px; user-select:all; }
@@ -94,6 +96,9 @@
   .steps { text-align:right; font-size:13.5px; line-height:1.8; color:var(--mut); margin:12px 0; padding-inline-start:20px; }
   #pqUrl { font-size:11px; color:var(--mut); word-break:break-all; margin-bottom:10px; user-select:all; }
   #pqNet { font-size:12px; padding:6px 12px; margin:0 4px 10px; }
+  #appBar { display:none; align-items:center; gap:8px; padding:5px 6px 5px 12px; border-radius:20px; background:#dcfce7; color:#14532d; font-size:13px; }
+  #appBar.idle { background:#fef3c7; color:#7c4a03; }
+  #appBar button { padding:6px 12px; border-radius:16px; font-size:13px; background:#14532d; color:#fff; }
   #netBar { position:fixed; top:14px; left:50%; transform:translateX(-50%); z-index:9999; display:none; max-width:92vw; padding:12px 20px; border-radius:14px; background:#14532d; color:#fff; font-size:16px; text-align:center; box-shadow:0 6px 24px rgba(0,0,0,.3); cursor:pointer; }
   .pill { display:inline-block; padding:7px 14px; border-radius:20px; background:var(--btn); font-size:14px; margin-bottom:12px; }
   .pill.ok { background:#e8f7ee; color:#14532d; }
@@ -205,6 +210,7 @@
   <button id="quickBtn">⚡ إعداد سريع</button>
   <button id="settingsBtn">⚙️ الأوامر والإعدادات</button>
   <button id="findBtn" class="primary">🔎 لاقي صورك (QR)</button>
+  <span id="appBar"><span id="appTxt"></span><button id="appEnd" title="التطبيق على الموبايل يرفع الباقي ويقفل لوحده">⏹ إنهاء التصوير</button></span>
   <span id="loadMsg" style="color:var(--mut);font-size:14px"></span>
   <span class="spacer"></span>
   <img id="hLogoT" src="logo-it.png" alt="IT Team" title="IT Team — لجنة جمعة / أسقفية الشباب"><!-- fixed credit logo: made by the IT team, not configurable -->
@@ -248,6 +254,7 @@
       <label style="margin-top:10px">🎄 اسم الاجتماع على شجرة الكريسماس: <input type="text" id="treeName" placeholder="مثلًا: اجتماع خدام الأرشيدياكون حبيب جرجس" style="width:100%"></label>
       <label style="margin-top:10px">جودة الصورة المحفوظة:
         <select id="outScale"><option value="auto">تلقائي — أعلى جودة تدعمها الكاميرا</option><option value="2">دايمًا عالية — 2536×3736</option><option value="1">دايمًا عادية — 1268×1868</option></select></label>
+      <label style="margin-top:8px"><input type="checkbox" id="phoneStill" checked> 📱 صور الموبايل بجودة عالية (الموبايل ياخد الصورة بنفسه، والبث للعرض)</label>
       <label style="margin-top:10px">🧩 تقسيم الكارت لعدة لقطات:
         <select id="splitSel"><option value="1">صورة واحدة</option><option value="2">٢ لقطة — فوق بعض</option><option value="3s">٣ لقطات — فوق بعض</option><option value="3t">٣ لقطات — الفوق مقسوم اتنين</option><option value="3b">٣ لقطات — التحت مقسوم اتنين</option><option value="4g">٤ لقطات — شبكة ٢×٢</option></select></label>
       <div class="hint">الكارت بيتصوّر لقطة ورا لقطة (٣-٢-١ لكل واحدة) وفي الآخر يتحفظ كارت واحد.</div>
@@ -416,6 +423,7 @@
     <div class="ptabs" id="pqTabs" style="display:none">
       <button data-pmode="p2p">من غير سيرفر (QR مرتين)</button>
       <button data-pmode="lan">سريع (السيرفر المحلي)</button>
+      <button data-pmode="app" id="pqAppTab">📷 تطبيق أندرويد</button>
     </div>
     <div class="ptabs m-lan" id="pqSlots"><button data-slot="1">موبايل ١</button><button data-slot="2">موبايل ٢</button><button data-slot="3">موبايل ٣</button></div>
     <div id="pqCode"></div>
@@ -433,9 +441,15 @@
       <li>اضغط <b>ابدأ البث</b> وسمّح بالكاميرا.</li>
       <li>خلي الموبايل مشحون <b>أكتر من ٢٠٪</b> أو على الشاحن، عشان الاتصال ميقطعش.</li>
     </ol>
+    <ol class="steps m-app">
+      <li>الموبايل (أندرويد) واللاب على <b>نفس الـ Wi-Fi</b>. امسح الـ QR بكاميرا الموبايل وافتح اللينك.</li>
+      <li>أول مرة بس: <b>نزّل التطبيق</b> من الصفحة وثبّته.</li>
+      <li>دوس <b>ابدأ مع الـ booth ده</b>، وبعدها صوّر من <b>كاميرا الموبايل العادية</b>: كل صورة بتيجي هنا لوحدها.</li>
+      <li>لما تخلصوا دوس <b>⏹ إنهاء التصوير</b> فوق.</li>
+    </ol>
     <div id="pqStatus" class="pill">⏳ مستني الموبايل…</div>
     <div id="pqUrl" dir="ltr"></div>
-    <button id="pqNet" class="m-lan" title="لو اللاب اتنقل لشبكة تانية والـ QR مش شغال">🔄 تحديث الشبكة</button>
+    <button id="pqNet" class="m-lan m-app" title="لو اللاب اتنقل لشبكة تانية والـ QR مش شغال">🔄 تحديث الشبكة</button>
     <button id="pqClose">إغلاق</button>
   </div>
 </div>
@@ -511,7 +525,7 @@ const openDb = () => dbp ||= new Promise((res, rej) => {
 });
 const idb = async (store, mode, fn) => {
   const d = await openDb();
-  return new Promise((res, rej) => { const t = d.transaction(store, mode), r = fn(t.objectStore(store)); t.oncomplete = () => res(r?.result); t.onerror = () => rej(t.error); });
+  return new Promise((res, rej) => { const t = d.transaction(store, mode), r = fn(t.objectStore(store)); t.oncomplete = () => res(r?.result); t.onerror = t.onabort = () => rej(t.error); });
 };
 const quiet = (p, what) => p.catch(e => console.warn(what + " failed", e));
 const dbPut = rec => quiet(idb("photos", "readwrite", s => s.put(rec)), "save");
@@ -546,7 +560,7 @@ function rrect(x, X, Y, w, h, r) {
   x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath();
 }
 // ---- preferences (remembered in this browser): site colour from a logo, hide logos ----
-let prefs = { colorFrom: "config", hideLeft: false, hideRight: false, useFrame: true, camId: "", mirrorBy: {}, phoneZoom: null, fitBy: {}, outScale: "auto", collageLogo: true, heroSize: "2x2", collageAR: "auto" };
+let prefs = { colorFrom: "config", hideLeft: false, hideRight: false, useFrame: true, camId: "", mirrorBy: {}, phoneZoom: null, fitBy: {}, outScale: "auto", phoneStill: true, collageLogo: true, heroSize: "2x2", collageAR: "auto" };
 const promoIds = new Set(); let promoStyle = "beside";            // photos picked for the find page (token ids)
 try { Object.assign(prefs, JSON.parse(localStorage.getItem("booth.prefs") || "{}")); } catch {}
 const savePrefs = () => { try { localStorage.setItem("booth.prefs", JSON.stringify(prefs)); } catch {} };
@@ -796,13 +810,36 @@ function drawCells(ctx) {
   });
 }
 
+// No camera on the big screen (not started yet, or it was unplugged): the empty frame shows the "find your photos" QR for people to scan. Screen only, never on a saved card.
+let lan = null, camGone = false, idleQR = { url: "", qr: null };
+function drawIdleQR(ctx) {
+  const url = findUrl(); if (!url) return;
+  if (idleQR.url !== url) { try { const qr = qrcode(0, "M"); qr.addData(url); qr.make(); idleQR = { url, qr }; } catch { return; } }
+  const n = idleQR.qr.getModuleCount(), q = Math.min(AW * 0.72, AH * 0.5), m = Math.max(2, Math.floor(q / (n + 6) / 2) * 2), side = m * (n + 6);      // whole screen pixels (the live picture is half size), so the squares stay sharp
+  const f = Math.min(AW / 1000, AH / 1400), cx = AX + AW / 2, tall = 130 * f + side + 210 * f, top = AY + Math.max(20 * f, (AH * 0.9 - tall) / 2), x0 = Math.round((cx - side / 2) / 2) * 2, y0 = Math.round((top + 130 * f) / 2) * 2;      // a little above the middle: frames often have a ribbon over the bottom
+  const line = (t, y, size, weight, color) => { ctx.fillStyle = color; ctx.font = `${weight} ${Math.round(size * f)}px -apple-system, 'SF Arabic', 'Segoe UI', Tahoma, sans-serif`; ctx.fillText(t, cx, y, AW * 0.92); };
+  ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.direction = "rtl";
+  line("📷 لاقي صورك", top + 50 * f, 92, 800, mix(BRAND, "#000000", 0.25));
+  ctx.fillStyle = "#fff"; rrect(ctx, x0, y0, side, side, 28 * f); ctx.fill();
+  ctx.fillStyle = "#111"; for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (idleQR.qr.isDark(r, c)) ctx.fillRect(x0 + (c + 3) * m, y0 + (r + 3) * m, m, m);
+  line("امسح الكود بكاميرا موبايلك", y0 + side + 75 * f, 58, 700, "#222");
+  line("وانت على نفس الـ Wi-Fi", y0 + side + 150 * f, 46, 500, "#555");
+  ctx.restore();
+}
+function idleCard(ctx) {
+  const x = AX, y = AY; ctx.fillStyle = mix(BRAND, "#ffffff", 0.88);
+  if (prefs.useFrame && frameState !== "none") ctx.fillRect(x, y, AW, AH); else { rrect(ctx, INSET, INSET, W - 2 * INSET, H - 2 * INSET, 22); ctx.fill(); }
+  if (ctx === lctx) drawIdleQR(ctx);
+}
+
 // Draws the whole card. Live preview (scale .5) shows the raw camera; the saved photo (scale 1) has the background removed.
 function renderCard(ctx, s, useMask = false) {
   ctx.save(); ctx.scale(s, s); ctx.clearRect(0, 0, W, H);                // start transparent: the frame's corners must stay see-through
   const framed = prefs.useFrame && frameState !== "none";
   if (!framed || frameState === "loading") { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); }
   if (framed && frameState === "loading") { ctx.restore(); return; }
-  if (multiOn()) {
+  if (ctx === lctx && !still && !shots.length && (camGone || !srcW())) idleCard(ctx);
+  else if (multiOn()) {
     ctx.save(); if (!framed) { rrect(ctx, INSET, INSET, W - 2 * INSET, H - 2 * INSET, 22); ctx.clip(); }
     drawCells(ctx); ctx.restore();
   } else if (srcW()) {
@@ -825,8 +862,7 @@ function renderCard(ctx, s, useMask = false) {
     ctx.save(); if (!framed) { rrect(ctx, INSET, INSET, W - 2 * INSET, H - 2 * INSET, 22); ctx.clip(); }   // logos mode: keep the photo inside the rounded border
     ctx.drawImage(pc, 0, 0, pw, ph, AX, AY, AW, AH); ctx.restore();
   } else {                                                                // idle placeholder
-    ctx.fillStyle = mix(BRAND, "#ffffff", 0.88);
-    if (framed) ctx.fillRect(AX, AY, AW, AH); else { rrect(ctx, INSET, INSET, W - 2 * INSET, H - 2 * INSET, 22); ctx.fill(); }
+    idleCard(ctx);
   }
   if (framed) { ctx.drawImage(s > 1 ? frameHi(s) : frameInfo.canvas, 0, 0, W, H); ctx.restore(); return; }   // the frame already has the logos
   // ---- no frame: logos + date ribbon + border ----
@@ -898,6 +934,7 @@ $("treeName").value = prefs.treeName ?? CONFIG.collageTitle ?? ""; $("treeName")
 const paintPaper = () => document.documentElement.style.setProperty("--paper", backdropColor());
 $("backdropSel").value = BACKDROPS[prefs.backdrop] ? prefs.backdrop : "white"; paintPaper();
 $("backdropSel").onchange = () => { prefs.backdrop = $("backdropSel").value; savePrefs(); paintPaper(); setStatus("🎨 لون الورقة اتغيّر — الصور الجاية بس"); };
+$("phoneStill").checked = prefs.phoneStill !== false; $("phoneStill").onchange = () => { prefs.phoneStill = $("phoneStill").checked; savePrefs(); };
 $("outScale").value = String(prefs.outScale === 1 || prefs.outScale === 2 ? prefs.outScale : "auto"); $("outScale").onchange = () => { prefs.outScale = $("outScale").value === "auto" ? "auto" : +$("outScale").value; savePrefs(); };
 setInterval(() => {                                                    // tell the operator how much of the camera picture ends up in the frame
   if (!video.videoWidth) return;
@@ -919,14 +956,14 @@ async function openCamera(id) {
     catch (e) { if (!id) throw e; stream = await navigator.mediaDevices.getUserMedia({ video: { ...base, facingMode: "user" } }); }   // saved camera is gone: default one
   }
   if (camStream && camStream !== phone.stream) camStream.getTracks().forEach(t => t.stop());   // never stop the phone's tracks, they can't be restarted
-  camStream = stream; video.srcObject = stream; await video.play();
+  camStream = stream; video.srcObject = stream; await video.play(); camGone = false;
   const t = stream.getVideoTracks()[0], st = t.getSettings();
   prefs.camId = id === "phone" ? "phone" : (st.deviceId || id || "");
   prefs.mirrorBy ||= {};
   if (id === "phone") phoneFacingNow = phone.facing;
   if (!(mKey() in prefs.mirrorBy)) prefs.mirrorBy[mKey()] = (id === "phone" ? phone.facing : st.facingMode) !== "environment";
   savePrefs(); $("mirror").checked = isMirror(); syncFitUi();
-  t.onended = () => setStatus("📷 الكاميرا اتفصلت — اختار كاميرا تانية من الإعدادات");
+  t.onended = () => { if (camStream === stream) camGone = true; setStatus("📷 الكاميرا اتفصلت — اختار كاميرا تانية من الإعدادات"); };
 }
 async function listCameras() {
   try {
@@ -951,7 +988,7 @@ navigator.mediaDevices?.addEventListener?.("devicechange", listCameras);   // ph
 $("mirror").checked = isMirror(); listCameras();
 
 // ---- phone camera over the Wi-Fi: QR -> phone.html -> WebRTC -> this page (needs lan-server.js) ----
-let lan = null;
+
 async function detectLan() {
   try { const r = await fetch("/info", { cache: "no-store" }); if (r.ok) { const j = await r.json(); if (j && "ip" in j) lan = j; } } catch {}
 }
@@ -971,11 +1008,43 @@ function connectPhoneSignal() {
   if (phone.es) return;
   phone.room = phoneRoom();
   phone.es = new EventSource(`/sig/${phone.room}/booth`);
+  phone.es.onopen = () => appSay({ camera: running, hello: true });          // (also after the server was restarted)
   phone.es.onmessage = ev => {
     const m = JSON.parse(ev.data), who = m.from || (String(m.type).startsWith("peer-") ? m.role : "phone");
+    if (m.type === "apps") { paintApps(m.list || []); return; }
+    if (m.type === "snap" && m.app) { appChain = appChain.then(() => takeAppPhoto(m)).catch(e => console.warn("app photo", e)); return; }
     if (EXTRA_ROLES.includes(who)) { extraMsg(who, m).catch(e => console.warn("extra phone msg", e)); return; }          // phone 2 / 3
     phone.chain = phone.chain.then(() => onPhoneMsg(m)).catch(e => console.warn("phone msg", e));
   };
+}
+// ---- the Android camera app: people shoot with the phone's normal camera and the app sends every new photo here. Each one becomes a card of its own. ----
+let appChain = Promise.resolve(), appList = [];
+const appDone = new Map(), goneApps = new Set();                            // goneApps: cards deleted here on purpose, a better version must not bring them back
+const appSay = m => phone.room ? fetch(`/app/${phone.room}/booth`, { method: "POST", body: JSON.stringify(m) }).catch(() => {}) : null;
+async function takeAppPhoto(m) {
+  if (m.old && goneApps.has(m.old)) appDone.set(m.app, false);
+  if (!appDone.has(m.app)) {
+    const r = await fetch(`/snap/${phone.room}/${m.id}`); if (!r.ok) return;               // the app sends it again
+    const bmp = await createImageBitmap(await r.blob(), { imageOrientation: "from-image" }), k = Math.min(1, 3600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+    const kept = await (makeChain = makeChain.catch(() => {}).then(() => makeCard("1", [c], false, "📷", m.old || m.app, m.old && photos.find(p => p.app === m.old))));
+    appDone.set(m.app, kept);
+  }
+  await appSay({ got: m.app, kept: appDone.get(m.app) === true });      // kept: only then may the app offer to delete the phone's copy
+}
+function paintApps(list) {
+  appList = list; const b = $("appBar"), sent = list.reduce((n, a) => n + a.sent, 0), queue = list.reduce((n, a) => n + a.queue, 0), idle = list.length && list.every(a => a.state === "paused");
+  b.style.display = list.length ? "flex" : "none"; b.classList.toggle("idle", !!idle); $("appEnd").disabled = false;
+  $("appTxt").textContent = `📷 ${list.length > 1 ? list.length + " موبايلات" : list[0]?.name || ""} · ${idle ? "موقوف مؤقتًا" : sent + " صورة"}${queue ? ` · ⬆️ ${queue}` : ""}`;
+  if ($("pq").classList.contains("open") && $("pq").dataset.mode === "app") appStatus();
+}
+const appStatus = () => setPhoneStatus(appList.length ? `✓ ${appList.map(a => a.name).join("، ")} متصل — صوّر من الكاميرا العادية` : "⏳ مستني التطبيق…", !!appList.length);
+$("appEnd").onclick = async () => { $("appEnd").disabled = true; await appSay({ end: true }); setStatus("⏹ قلنا للتطبيق إن التصوير خلص — هيرفع الباقي ويقفل"); };
+function startApp() {
+  stopP2PScan(); connectPhoneSignal();
+  const url = `http://${lan.ip}:${lan.httpPort}/app.html?room=${phone.room}&port=${lan.httpsPort}&fp=${lan.certFp}`;
+  drawQR(url, "L"); $("pqUrl").textContent = url; appStatus();
 }
 // ---- extra phones (2 and 3): more shooters through lan-server.js. Each one has its own link/QR, its own countdown and makes its own finished card, all on the same board ----
 const EXTRA_ROLES = ["phone2", "phone3"], extras = {};      // role -> { pc, video, facing, busy, sid }
@@ -986,7 +1055,7 @@ const extraNotify = (role, m) => { if (extras[role]?.pc?.connectionState === "co
 async function extraMsg(role, m) {
   const e = extras[role] ||= { role, pc: null, video: null, facing: "user", busy: false, sid: "", split: "1", count: false, shots: [], shotS: 1 };
   if (m.type === "peer-left") { setStatus("📱 " + slotName(role) + " اتفصل"); return; }
-  if (m.type === "peer-joined") return;
+  if (m.type === "peer-joined" || stillMsg(role, m)) return;
   if (m.type === "offer") {
     try { e.pc?.close(); } catch {}
     e.sid = m.sid;
@@ -1005,7 +1074,7 @@ async function extraMsg(role, m) {
     await pc.setLocalDescription(await pc.createAnswer());
     await extraSend(role, { type: "answer", sid: m.sid, sdp: pc.localDescription });
   } else if (m.type === "ice" && m.sid === e.sid && e.pc) { try { await e.pc.addIceCandidate(m.candidate); } catch {} }
-  else if (m.type === "hello") { e.facing = m.facing || "user"; extraNotify(role, stateFor(e.split, e.shots.length, e.count)); sendMine(role); }
+  else if (m.type === "hello") { e.facing = m.facing || "user"; e.still = !!m.still; extraNotify(role, stateFor(e.split, e.shots.length, e.count)); sendMine(role); }
   else if (m.type === "del") phoneDelete(role, m.id);
   else if (m.type === "mine?") sendMine(role);
   else if (m.type === "snap") takeNativeShot(m.id, "م" + role.slice(5));
@@ -1013,6 +1082,68 @@ async function extraMsg(role, m) {
   else if (m.type === "countdown") e.count = !!m.on;                      // each phone keeps its own split + countdown: nothing here touches the booth or the other phones
   else if (m.type === "split") { if (SPLITS[m.key] && !e.busy) { e.split = m.key; e.shots = []; } extraNotify(role, stateFor(e.split, e.shots.length, e.count)); }
   else if (m.type === "shoot") extraShoot(role, !!m.instant).catch(err => console.warn("extra shoot", err));
+}
+// ---- the photo itself comes from the phone's camera; the live video is only for show and is never saved. At the moment of the shot the phone is asked for a photo,
+// a waiting tile goes on the board, shooting goes on, and the card is made when the photo arrives. The phone sends it again until we answer "got". ----
+const grabs = new Map(), gotTags = new Set(), dropped = new Set(), waiting = [];                  // grabs: id -> { end, ack }. waiting: the tiles of cards whose photos are on the way
+const stillSend = (role, m) => role === "phone" ? phoneSend(m) : extraSend(role, m);
+function askStill(role) {                                   // -> null (this phone cannot) or a promise of a canvas; it gives null only when the phone never answered or the tile was closed
+  const on = role === "phone" ? phone.still && phone.pc?.connectionState === "connected" : extras[role]?.still;
+  if (prefs.phoneStill === false || !on) return null;
+  const id = rndStr(12), g = { role, ack: false }; let tries = 0, t = 0;
+  const p = new Promise(res => { g.end = c => { clearInterval(t); grabs.delete(id); res(c); }; });
+  const ask = () => { if (g.ack) return clearInterval(t); if (++tries > 6) return g.end(null); stillSend(role, { type: "grab", id }); };
+  grabs.set(id, g); p.id = id; t = setInterval(ask, 1500); ask();
+  return p;
+}
+function stillMsg(role, m) {
+  if (m.type === "grabbing") { const g = grabs.get(m.id); if (g) g.ack = true; return true; }
+  if (m.type === "grabbed") { if (role === "phone") holdStill(false); return true; }
+  return false;
+}
+let holdT = 0;
+function holdStill(on) {                                    // "do not move yet" on the big screen until the phone's camera has really fired
+  clearTimeout(holdT);
+  if (on) { $("count").textContent = "✋"; holdT = setTimeout(() => holdStill(false), 5000); }
+  else if ($("count").textContent === "✋") $("count").textContent = "";
+}
+function paintWaiting() {
+  $("empty").style.display = photos.length || waiting.length ? "none" : "flex";
+  document.querySelectorAll("#board .wait").forEach(e => e.remove());
+  $("board").insertAdjacentHTML("afterbegin", waiting.map(w => `<div class="th wait" data-w="${w.id}"><span>⏳</span><small>الصورة بتوصل من الموبايل</small><button class="x" data-wx="${w.id}" title="إلغاء">✕</button></div>`).reverse().join(""));
+}
+let makeChain = Promise.resolve();
+async function cardFromPhone(key, cells, by) {              // cells: one canvas per shot, each with .hq = the phone's photo on its way
+  const w = { id: rndStr(8), cells, off: false }; waiting.push(w); paintWaiting();
+  const big = await Promise.all(cells.map(c => c.hq));
+  try {
+    if (big.every(Boolean)) await (makeChain = makeChain.catch(() => {}).then(() => makeCard(key, big, cells[0].live, by)));
+    else if (!w.off) { setStatus("⚠️ الموبايل ما ردّش — صوّروا اللقطة دي تاني"); toRole(roleOfBy(by) || "phone", { type: "busy", why: "الصورة ما اتاخدتش — صوّر تاني" }); }
+  } finally { waiting.splice(waiting.indexOf(w), 1); paintWaiting(); }
+}
+async function makeCard(key, big, live, by, app, old) {
+  const keep = { splitOv, still, shots, shotS, forceSingle }; let cv, S;
+  try {                                                     // all of this is synchronous: the live loop never sees the borrowed state
+    splitOv = key; shots = []; forceSingle = key === "1"; still = null;
+    if (key === "1") { still = big[0]; still.live = live; S = autoScale(); }
+    else {
+      const R = cellRects();
+      S = prefs.outScale === 1 || prefs.outScale === 2 ? prefs.outScale : Math.max(...R.map(([, , w, h], i) => { const r = 1 / Math.max(w / big[i].width, h / big[i].height); return r >= 1.6 ? 2 : r >= 1.25 ? 1.5 : 1; }));
+      shots = R.map(([, , w, h], i) => {
+        const c = document.createElement("canvas"); c.width = Math.round(w * S); c.height = Math.round(h * S);
+        drawCover(c.getContext("2d"), big[i], big[i].width, big[i].height, 0, 0, c.width, c.height, false); return c;
+      });
+    }
+    cv = document.createElement("canvas"); cv.width = W * S; cv.height = H * S; renderCard(cv.getContext("2d"), S, false);
+  } finally { ({ splitOv, still, shots, shotS, forceSingle } = keep); }
+  const blob = await jpegOf(framePrint(cv, prefs.useFrame && frameState === "ok", S), 0.93);
+  if (old && photos.includes(old)) { const kept = replaceCard(old, blob); render(); setStatus("✨ نسخة أوضح من الموبايل أخدت مكان القديمة"); return kept; }
+  const kept = addPhoto(blob, by || undefined, app); render(); setStatus("📸 الصورة وصلت من الموبايل ✓");
+  return kept;
+}
+function shotTaken(text) {                                  // the flash on the big screen
+  const f = $("flash"); f.style.transition = "none"; f.style.opacity = .6;
+  requestAnimationFrame(() => { f.style.transition = "opacity .4s"; f.style.opacity = 0; }); setStatus(text);
 }
 async function extraShoot(role, instant) {                  // this phone's own countdown + split choice, then a finished card made from its picture
   const e = extras[role], v = e?.video;
@@ -1025,7 +1156,7 @@ async function extraShoot(role, instant) {                  // this phone's own 
     do {
       for (let k = quick ? 0 : COUNT_FROM; k > 0; k--) { extraNotify(role, { type: "count", n: k }); await sleep(1000); }
       const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight;
-      c.getContext("2d").drawImage(v, 0, 0); c.by = "م" + role.slice(5);
+      c.getContext("2d").drawImage(v, 0, 0); c.by = "م" + role.slice(5); c.hq = askStill(role);
       const keep = { shots, shotS, forceSingle };                                // the booth's own half-finished split card must survive
       splitOv = key; shots = e.shots; shotS = e.shotS; forceSingle = false; still = c;
       const done = capture();                                                     // draws synchronously, then saves: put the booth's state back right away
@@ -1065,12 +1196,13 @@ function updateMulti() {
   }
 }
 async function onPhoneMsg(m) {
+  if (stillMsg("phone", m)) return;
   if (m.type === "ping") { phoneNotify({ type: "pong" }); return; }               // the phone asks if we are still there after its signalling link blinked
   if (m.type === "split") { if (!counting) setSplit(m.key); return; }
   if (m.type === "countdown") { setCountOn(m.on); return; }
   if (m.type === "del") { phoneDelete("phone", m.id); return; }
   if (m.type === "mine?") { sendMine("phone"); return; }
-  if (m.type === "hello") {                                                   // the phone switched selfie <-> back camera, or was turned sideways
+  if (m.type === "hello") { phone.still = !!m.still;                                  // the phone switched selfie <-> back camera, or was turned sideways
     syncModeUi(); sendMine("phone");                                                             // tell the phone the current split / countdown choice
     const was = phone.facing; phone.facing = m.facing || "user"; phoneFacingNow = phone.facing;
     if (prefs.camId === "phone") {
@@ -1081,7 +1213,7 @@ async function onPhoneMsg(m) {
     return;
   }
   if (m.type === "caps") { phone.zoom = m.zoom; updateZoomUi(); syncModeUi(); return; }
-  if (m.type === "snap") { await takeNativeShot(m.id); return; }
+  if (m.type === "snap") { snapChain = snapChain.then(() => takeNativeShot(m.id)); return; }        // on its own chain: a big photo must not hold up the other messages
   if (m.type === "shoot") {                                                   // the phone's shutter button
     if (!running) phoneNotify({ type: "busy", why: "شغّل الكاميرا في الـ booth الأول" });
     else if (counting) phoneNotify({ type: "busy", why: "الـ booth بيصوّر دلوقتي" });
@@ -1110,12 +1242,16 @@ async function onPhoneMsg(m) {
   }
 }
 // a photo taken with the phone's own camera app arrives as a JPEG: it goes into the same frame as a live shot
+let snapChain = Promise.resolve();
 async function takeNativeShot(id, by = "م1") {
   try {
     const r = await fetch(`/snap/${phone.room}/${id}`); if (!r.ok) throw new Error("HTTP " + r.status);
-    const bmp = await createImageBitmap(await r.blob(), { imageOrientation: "from-image" }), k = Math.min(1, 3600 / Math.max(bmp.width, bmp.height));
+    const file = await r.blob(), tag = /PBGRAB:([a-z0-9]+)$/.exec(await file.slice(-40).text())?.[1];      // the answer to askStill(), not a new photo
+    if (tag && gotTags.has(tag)) return stillSend(roleOfBy(by), { type: "got", id: tag });      // sent twice: our answer got lost
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" }), k = Math.min(1, 3600 / Math.max(bmp.width, bmp.height));
     const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
     c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+    if (tag) { gotTags.add(tag); stillSend(roleOfBy(by), { type: "got", id: tag }); const g = grabs.get(tag); if (g) return g.end(c); if (dropped.has(tag)) return; }      // unknown (this page was reloaded meanwhile): it still becomes a card of its own
     c.by = by; still = c; const done = capture(); still = null; await done;      // capture() draws synchronously, then saves
     setStatus("📷 صورة من كاميرا الموبايل الأصلية اتضافت");
   } catch (e) { still = null; console.warn("native shot", e); setStatus("⚠️ مقدرتش آخد الصورة من الموبايل"); }
@@ -1286,12 +1422,14 @@ function setPhoneMode(mode) {
   document.querySelectorAll("#pqTabs [data-pmode]").forEach(b => b.classList.toggle("on", b.dataset.pmode === mode));
   try { localStorage.setItem("booth.pmode", mode); } catch {}
   if (mode === "lan") startLan();
+  else if (mode === "app") startApp();
   else if (phone.stream && phone.pc?.connectionState === "connected") { $("pqCode").innerHTML = ""; $("pqUrl").textContent = ""; setPhoneStatus("✓ الموبايل متصل", true); }
   else startP2P();
 }
 function openPhoneDialog() {
   const both = !!lan?.ip; $("pqTabs").style.display = both ? "" : "none";
-  let mode = "p2p"; try { if (both && localStorage.getItem("booth.pmode") === "lan") mode = "lan"; } catch {}
+  $("pqAppTab").style.display = lan?.app ? "" : "none";
+  let mode = "p2p"; try { const m = localStorage.getItem("booth.pmode"); if (both && (m === "lan" || (m === "app" && lan.app))) mode = m; } catch {}
   $("pq").classList.add("open"); setPhoneMode(mode);
 }
 const closePhoneDialog = () => { $("pq").classList.remove("open"); stopP2PScan(); };
@@ -1323,7 +1461,7 @@ async function start() {
     fileset = await FilesetResolver.forVisionTasks(MP_WASM());
     await openCamera(prefs.camId); await listCameras();   // the camera comes first: people see themselves while the hand-tracking model loads
     drawing = new DrawingUtils(lctx);
-    running = true; setStatus("⏳ الإيماءات بتتحمّل… الكاميرا شغّالة (Enter أو زرار 📸 يصوّر)");
+    running = true; appSay({ camera: true }); setStatus("⏳ الإيماءات بتتحمّل… الكاميرا شغّالة (Enter أو زرار 📸 يصوّر)");
     $("loadMsg").textContent = "";
     requestAnimationFrame(loop);
     makeRecognizer().then(() => { if (!swapping) setStatus("جاهز — اعمل علامة OK 👌"); })
@@ -1392,6 +1530,7 @@ function loop() {
 function shootNow() {                                 // a phone's picture is saved as it is: only its preview is a mirror, so writing behind the people reads the right way round
   if (prefs.camId !== "phone" || !video.videoWidth) return capture();
   const c = document.createElement("canvas"); c.width = video.videoWidth; c.height = video.videoHeight; c.getContext("2d").drawImage(video, 0, 0); c.live = true;
+  c.hq = askStill("phone"); if (c.hq) holdStill(true);
   still = c; try { return capture(); } finally { still = null; }           // capture() draws synchronously, then saves
 }
 function startCountdown(instant = false) {            // instant: no 3-2-1 (countdown toggled off). A split card repeats it for every cell, unless the countdown is off: then each press takes one cell. Hand gestures always count down.
@@ -1437,12 +1576,13 @@ async function captureShot() {                                         // one ce
   if (!i) {                                                            // sharpness for the whole card: from the widest cell
     shotS = prefs.outScale === 1 || prefs.outScale === 2 ? prefs.outScale : Math.max(...R.map(([, , w, h]) => { const r = 1 / Math.max(w / srcW(), h / srcH()); return r >= 1.6 ? 2 : r >= 1.25 ? 1.5 : 1; }));
   }
-  const [, , w, h] = R[i], c = document.createElement("canvas"); c.width = Math.round(w * shotS); c.height = Math.round(h * shotS);
+  const [, , w, h] = R[i], c = document.createElement("canvas"); c.width = Math.round(w * shotS); c.height = Math.round(h * shotS); c.hq = still?.hq; c.live = still?.live;
   drawCover(c.getContext("2d"), srcEl(), srcW(), srcH(), 0, 0, c.width, c.height, !still && isMirror());
   shots.push(c); if (splitOv == null) syncModeUi();
   const f = $("flash"); f.style.transition = "none"; f.style.opacity = .6;
   requestAnimationFrame(() => { f.style.transition = "opacity .4s"; f.style.opacity = 0; });
   if (shots.length < n) { setStatus(`📸 لقطة ${shots.length} من ${n} ✓` + (countOn() ? "" : " — دوس تاني للي بعدها")); return false; }
+  if (shots.some(c => c.hq)) { const cells = shots, key = splitKey(); shots = []; if (splitOv == null) syncModeUi(); cells.forEach(c => c.hq ||= Promise.resolve(c)); cardFromPhone(key, cells, by); return true; }
   const S = shotS, cv = document.createElement("canvas"); cv.width = W * S; cv.height = H * S;
   renderCard(cv.getContext("2d"), S, false); shots = []; if (splitOv == null) syncModeUi();
   const blob = await new Promise(r => framePrint(cv, prefs.useFrame && frameState === "ok", S).toBlob(r, "image/jpeg", 0.92));
@@ -1451,6 +1591,7 @@ async function captureShot() {                                         // one ce
 }
 async function capture() {
   if (multiOn()) return captureShot();
+  if (still?.hq) { cardFromPhone("1", [still], still.by || curBy); shotTaken("📸 اتصورت — الصورة بتوصل من الموبايل…"); return; }
   const S = autoScale();                                              // saved size 1268x1868 x S
   const c = document.createElement("canvas"); c.width = W * S; c.height = H * S; const by = still?.by || curBy;
   renderCard(c.getContext("2d"), S, false);
@@ -1460,10 +1601,21 @@ async function capture() {
   requestAnimationFrame(() => { f.style.transition = "opacity .4s"; f.style.opacity = 0; });
   render(); setStatus("📸 تم التصوير!");
 }
-function addPhoto(blob, by) {                                             // a finished card (JPEG) -> the board, the browser's storage, the folder copy, the QR share and the face index
-  const rec = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 6), ts: Date.now(), blob, token: rndStr(20), by };
-  photos.push({ id: rec.id, ts: rec.ts, url: URL.createObjectURL(blob), token: rec.token, by }); sel = photos.length - 1; justAdded = sel;
-  dbPut(rec); saveToFolder(rec); { const p = photos[sel]; uploadShare(p).then(ok => { if (ok) { queueIndex(p); notifyOwner(p, { type: "photo", id: p.id, token: p.token }); } }); }
+function addPhoto(blob, by, app) {  // -> promise: true once it is really written to the browser's storage
+                                             // a finished card (JPEG) -> the board, the browser's storage, the folder copy, the QR share and the face index
+  const rec = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 6), ts: Date.now(), blob, token: rndStr(20), by, app };
+  photos.push({ id: rec.id, ts: rec.ts, url: URL.createObjectURL(blob), token: rec.token, by, app }); sel = photos.length - 1; justAdded = sel;
+  const kept = idb("photos", "readwrite", s => s.put(rec)).then(() => true, e => { console.warn("save failed", e); return false; }); saveToFolder(rec); { const p = photos[sel]; uploadShare(p).then(ok => { if (ok) { queueIndex(p); notifyOwner(p, { type: "photo", id: p.id, token: p.token }); } }); }
+  return kept;
+}
+// The phone's camera often saves a quick version first and the finished one later (some only when the gallery is opened): the better picture goes into the same card, with the same place and link.
+function replaceCard(p, blob) {
+  const was = p.url; p.url = URL.createObjectURL(blob); setTimeout(() => URL.revokeObjectURL(was), 60e3);
+  p.shared = p.indexed = false; p.faceCount = 0;
+  const rec = { id: p.id, ts: p.ts, blob, token: p.token, by: p.by, app: p.app };
+  const kept = idb("photos", "readwrite", s => s.put(rec)).then(() => true, e => { console.warn("save failed", e); return false; }); saveToFolder(rec);
+  uploadShare(p); idxChain.finally(() => queueIndex(p));                      // after whatever is still being done with the old picture
+  return kept;
 }
 // ---- the admin adds photos from this computer: "framed" puts each one in the frame like a shot, "as is" adds finished cards untouched ----
 async function importFiles(files, framed) {
@@ -1501,7 +1653,7 @@ function deletePhoto(i) {
   if (pending.has(i)) return; pending.add(i);
   document.querySelector(`#board [data-i="${i}"]`)?.classList.add("gone");
   setTimeout(() => {
-    pending.delete(i); const [gone] = photos.splice(i, 1); URL.revokeObjectURL(gone.url); dbDel(gone.id); dropShare(gone); notifyOwner(gone, { type: "gone", id: gone.id });
+    pending.delete(i); const [gone] = photos.splice(i, 1); if (gone.app) goneApps.add(gone.app); URL.revokeObjectURL(gone.url); dbDel(gone.id); dropShare(gone); notifyOwner(gone, { type: "gone", id: gone.id });
     if (sel === i) sel = Math.min(i, photos.length - 1); else if (sel > i) sel--;
     render();
   }, 350);
@@ -1527,7 +1679,7 @@ function render() {
   const multiBy = photos.some(p => p.by && p.by !== "م1");     // the م1 tag only matters once other phones took photos too
   $("board").innerHTML = photos.map((p, i) =>
     `<div class="th${i === justAdded ? " new" : ""}${i === photos.length - 1 ? " last" : ""}" data-i="${i}" style="--r:${rot(i)}deg"><img src="${p.url}">${p.by && (p.by !== "م1" || multiBy) ? `<span class="by">${p.by}</span>` : ""}${promoIds.has(p.token) ? '<span class="pb" title="في الدعاية">⭐</span>' : ""}<button class="x" data-x="${i}" title="مسح">✕</button></div>`).reverse().join("");
-  justAdded = -1;
+  justAdded = -1; paintWaiting();
   onBoardChange();
 }
 
@@ -1536,14 +1688,16 @@ const rndStr = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => "
 async function ensureShare(p) {                          // older photos get a link the first time they are opened
   if (p.token) return;
   p.token = rndStr(20);
-  try { const blob = await (await fetch(p.url)).blob(); await dbPut({ id: p.id, ts: p.ts || Date.now(), blob, token: p.token, indexed: p.indexed, faceCount: p.faceCount }); } catch {}
+  try { const blob = await (await fetch(p.url)).blob(); await dbPut({ id: p.id, ts: p.ts || Date.now(), blob, token: p.token, by: p.by, app: p.app, indexed: p.indexed, faceCount: p.faceCount }); } catch {}
 }
 async function uploadShare(p) {
   if (!lan?.ip || !p.token) return false;
   if (p.shared) return true;
+  const src = p.url;
   try {
-    const blob = await (await fetch(p.url)).blob();
+    const blob = await (await fetch(src)).blob();
     const r = await fetch(`/photo/${p.token}`, { method: "PUT", body: blob });
+    if (p.url !== src) return uploadShare(p);                  // replaced by a better one meanwhile
     p.shared = r.ok;
     if (p.shared) {                                        // a small copy for the search results
       try {
@@ -1567,14 +1721,14 @@ function refreshFaceSt() {
 }
 async function indexPhoto(p) {
   if (!(await uploadShare(p))) return;
-  const F = await facesLib();
-  const blob = await (await fetch(p.url)).blob(), bmp = await createImageBitmap(blob);
+  const F = await facesLib(), src = p.url;
+  const blob = await (await fetch(src)).blob(), bmp = await createImageBitmap(blob);
   const M = 90, S = bmp.width / (W + 2 * M), c = document.createElement("canvas"); c.width = AW; c.height = AH;       // only the camera window (the frame's painted logos are not people); S = 1 or 2 depending on the saved size
   c.getContext("2d").drawImage(bmp, (M + AX) * S, (M + AY) * S, AW * S, AH * S, 0, 0, AW, AH);
   const list = await F.facesIn(c), W2 = W + 2 * M, H2 = H + 2 * M;
   const faces = list.map(f => ({ b: [(f.b[0] + M + AX) / W2 * 1000, (f.b[1] + M + AY) / H2 * 1000, f.b[2] / W2 * 1000, f.b[3] / H2 * 1000].map(Math.round), d: F.packDesc(f.d) }));
   const r = await fetch(`/photo/${p.token}/faces`, { method: "PUT", body: JSON.stringify({ faces }) });
-  if (r.ok) { p.indexed = true; p.faceCount = faces.length; try { await dbPut({ id: p.id, ts: p.ts || Date.now(), blob, token: p.token, indexed: true, faceCount: faces.length }); } catch {} }
+  if (r.ok && p.url === src) { p.indexed = true; p.faceCount = faces.length; try { await dbPut({ id: p.id, ts: p.ts || Date.now(), blob, token: p.token, by: p.by, app: p.app, indexed: true, faceCount: faces.length }); } catch {} }
 }
 function queueIndex(p) {
   if (!lan?.ip || !p?.token || p.indexed || p.indexing) return;
@@ -1605,6 +1759,7 @@ $("promoBtn").onclick = async () => {
 $("promoStyle").onchange = () => { promoStyle = $("promoStyle").value; savePromo(); };
 $("promoClear").onclick = () => { promoIds.clear(); savePromo(); };
 function refreshFindUi() {
+  if (!running) renderCard(lctx, LIVE_SCALE);                        // the empty frame shows this QR too
   const on = !!lan?.ip; $("findOn").style.display = on ? "" : "none"; $("findOff").style.display = on ? "none" : "";
   if (!on) return;
   const url = `http://${lan.ip}:${lan.httpPort}/find.html`;
@@ -1671,6 +1826,9 @@ function closeLB() {
   lbMode = "photo"; refreshPromoUi();
 }
 $("board").onclick = e => {
+  const wx = e.target.closest("[data-wx]");
+  if (wx) { const w = waiting.find(q => q.id === wx.dataset.wx); if (w) { w.off = true; w.cells.forEach(c => { if (c.hq?.id) { dropped.add(c.hq.id); grabs.get(c.hq.id)?.end(null); } }); } return; }
+  if (e.target.closest(".wait")) return;
   const x = e.target.closest("[data-x]"); if (x) { deletePhoto(+x.dataset.x); return; }
   const t = e.target.closest("[data-i]"); if (t) { sel = +t.dataset.i; openLB(); }
 };
@@ -2535,7 +2693,7 @@ $("zipAll").onclick = async () => {
   } catch (e) { console.error(e); setStatus("⚠️ حصل خطأ في تجهيز الملف"); }
   finally { b.textContent = label; b.disabled = false; }
 };
-$("clearAll").onclick = () => { if (photos.length && confirm(`مسح كل الصور (${photos.length})؟`)) { photos.forEach(p => { URL.revokeObjectURL(p.url); dropShare(p); notifyOwner(p, { type: "gone", id: p.id }); }); photos.length = 0; sel = -1; dbClear(); render(); setStatus("🗑️ اتمسحوا كلهم"); } };
+$("clearAll").onclick = () => { if (photos.length && confirm(`مسح كل الصور (${photos.length})؟`)) { photos.forEach(p => { if (p.app) goneApps.add(p.app); URL.revokeObjectURL(p.url); dropShare(p); notifyOwner(p, { type: "gone", id: p.id }); }); photos.length = 0; sel = -1; dbClear(); render(); setStatus("🗑️ اتمسحوا كلهم"); } };
 $("gestDel").checked = prefs.gestDel !== false; $("gestDelLock").checked = prefs.gestDelLock !== false;
 $("gestDel").onchange = () => { prefs.gestDel = $("gestDel").checked; savePrefs(); delSince = 0; setStatus(prefs.gestDel ? "المسح بالإيماءة شغّال 👎" : "المسح بالإيماءة اتقفل"); };
 $("gestDelLock").onchange = () => { prefs.gestDelLock = $("gestDelLock").checked; savePrefs(); };
@@ -2582,6 +2740,7 @@ let netTimer = 0;
 async function checkLan(refresh) {                          // -> "changed" | "same" | "offline" | "" (no server)
   let j; try { const r = await fetch("/info" + (refresh ? "?refresh=1" : ""), { cache: "no-store" }); if (!r.ok) return ""; j = await r.json(); } catch { return ""; }
   if (!j || !("ip" in j)) return "";
+  if (lan) { lan.certFp = j.certFp; lan.app = j.app; }
   const before = lan?.ip; if (!j.ip || j.ip === before) return j.online === false ? "offline" : "same";
   lan = j;
   if (!before) lanReady();
@@ -2589,6 +2748,7 @@ async function checkLan(refresh) {                          // -> "changed" | "s
     refreshFindUi(); if ($("fq").classList.contains("open")) openFindDialog();
     if ($("lb").classList.contains("open")) showShare();
     if ($("pq").classList.contains("open") && $("pq").dataset.mode === "lan") startLan();
+    if ($("pq").classList.contains("open") && $("pq").dataset.mode === "app") startApp();
     netBar.textContent = "🌐 الشبكة اتغيرت — امسح الـ QR من جديد بالموبايل"; netBar.style.display = "block"; clearTimeout(netTimer); netTimer = setTimeout(() => netBar.style.display = "none", 15000);
   }
   return "changed";
@@ -2614,7 +2774,7 @@ $("pickDir").onclick = async () => {
     navigator.storage?.persist?.();
     if (hasPicker) { dirHandle = (await idb("kv", "readonly", s => s.get("dir"))) || null; if (dirHandle) $("dirName").textContent = "📁 " + dirHandle.name; }
     const recs = (await dbAll()).sort((a, b) => a.ts - b.ts);
-    for (const r of recs) photos.push({ id: r.id, ts: r.ts, url: URL.createObjectURL(r.blob), token: r.token, indexed: r.indexed, faceCount: r.faceCount, by: r.by });
+    for (const r of recs) photos.push({ id: r.id, ts: r.ts, url: URL.createObjectURL(r.blob), token: r.token, indexed: r.indexed, faceCount: r.faceCount, by: r.by, app: r.app });
     sel = photos.length - 1; render(); indexAll();
     if (recs.length) setStatus(`رجّعت ${recs.length} صورة محفوظة`);
   } catch (e) { console.warn("storage unavailable", e); }

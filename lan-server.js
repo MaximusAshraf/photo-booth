@@ -79,6 +79,8 @@ function ensureCert() {
   return { key: fs.readFileSync(key), cert: fs.readFileSync(cert) };
 }
 
+const certFp = () => { try { return new crypto.X509Certificate(fs.readFileSync(path.join(CERT_DIR, "cert.pem"))).fingerprint256.replace(/:/g, "").toLowerCase(); } catch { return ""; } };      // the camera app trusts exactly this certificate
+
 // ---------- WebRTC signaling over Server-Sent Events ----------
 // GET  /sig/<room>/<role>  -> event stream of messages meant for <role>   (role = booth | phone | phone2 | phone3)
 // POST /sig/<room>/<role>  -> body is one JSON message. From the booth it goes to the phone named in "to" (default "phone"); from a phone it goes to the booth, stamped with "from".
@@ -136,13 +138,17 @@ setInterval(() => { for (const [id, v] of snaps) if (Date.now() - v.t > 120e3) s
 function handleSnap(req, res, room, id) {
   if (!/^[a-z0-9]{4,40}$/.test(room)) return deny(res, 400, "bad room");
   if (req.method === "POST" && !id) {
+    const appId = String(req.headers["x-app-photo"] || "");               // from the Android camera app: the photo's own id, so sending it twice cannot make two cards
+    if (appId && !APP_ID.test(appId)) return deny(res, 400, "bad id");
+    const old = String(req.headers["x-app-old"] || ""), better = appId && APP_ID.test(old) ? { old } : {};      // the camera finished processing a shot that was already sent: this one takes its place
+    if (appId && appRoom(room).got.has(appId)) { req.resume(); return json(res, { delivered: true, got: true }); }
     if (snaps.size >= 30) return deny(res, 429, "busy");
     return readBody(req, 25e6, buf => {
       if (!isJpeg(buf)) return deny(res, 400, "not a jpeg");
       const sid = crypto.randomBytes(8).toString("hex");
       snaps.set(sid, { room, buf, t: Date.now() });
       const r = getRoom(room);
-      const slot = String(req.headers["x-slot"] || ""); deliver(r, "booth", { type: "snap", id: sid, ...(slot === "2" || slot === "3" ? { from: "phone" + slot } : {}) });
+      const slot = String(req.headers["x-slot"] || ""); deliver(r, "booth", { type: "snap", id: sid, ...(appId ? { app: appId, ...better } : {}), ...(slot === "2" || slot === "3" ? { from: "phone" + slot } : {}) });
       json(res, { delivered: !!r.booth });
     });
   }
@@ -153,6 +159,47 @@ function handleSnap(req, res, room, id) {
     res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "no-store" }); return res.end(v.buf);
   }
   deny(res, 405, "no");
+}
+
+// ---------- the Android camera app: it watches the phone's own camera and sends every new photo with POST /snap ----------
+// POST /app/<room>/poll    from the app every few seconds: { dev, session, name, state, queue, sent, ask:[photo ids] } -> { booth, camera, ended, got:[ids the booth has], kept:[of those, the ones safely stored] }
+// POST /app/<room>/booth   from the booth page (this laptop only): { camera, got:"photo id", kept:true, end:true }
+const APP_ID = /^[A-Za-z0-9_-]{4,60}$/, apps = new Map();
+function appRoom(room) {
+  let a = apps.get(room); if (!a) { a = { camera: false, got: new Map(), kept: new Set(), ended: new Set(), devs: new Map() }; apps.set(room, a); }
+  return a;
+}
+const tellApps = (room, a) => { const r = rooms.get(room); if (r?.booth) deliver(r, "booth", { type: "apps", list: [...a.devs.values()].map(({ name, state, queue, sent }) => ({ name, state, queue, sent })) }); };
+setInterval(() => {
+  const now = Date.now();
+  for (const [room, a] of apps) {
+    let gone = false; for (const [k, v] of a.devs) if (now - v.t > 25e3) { a.devs.delete(k); gone = true; }
+    for (const [k, t] of a.got) if (now - t > 24 * 3600e3) { a.got.delete(k); a.kept.delete(k); }
+    if (gone) tellApps(room, a);
+  }
+}, 5e3);
+function handleApp(req, res, room, what) {
+  if (req.method !== "POST" || !/^[a-z0-9]{4,40}$/.test(room)) return deny(res, 405, "no");
+  if (what === "booth" && !isLocal(req.socket.remoteAddress)) return deny(res, 403, "booth only");
+  readBody(req, 20e3, buf => {
+    let b; try { b = JSON.parse(buf.toString()); } catch { return deny(res, 400, "bad json"); }
+    const a = appRoom(room);
+    if (what === "booth") {
+      if (typeof b.camera === "boolean") a.camera = b.camera;
+      if (APP_ID.test(b.got || "")) { a.got.set(b.got, Date.now()); if (b.kept === true) a.kept.add(b.got); }
+      if (b.end) for (const v of a.devs.values()) a.ended.add(v.session);
+      if (b.hello) tellApps(room, a);
+      return json(res, { apps: a.devs.size });
+    }
+    const session = String(b.session || ""), dev = String(b.dev || ""); if (!APP_ID.test(session) || !APP_ID.test(dev)) return deny(res, 400, "bad session");
+    if (a.devs.size >= 20 && !a.devs.has(dev)) return deny(res, 429, "busy");
+    const old = a.devs.get(dev), me = { session, name: String(b.name || "Android").slice(0, 40), state: ["on", "paused", "bye"].includes(b.state) ? b.state : "on", queue: Math.max(0, b.queue | 0), sent: Math.max(0, b.sent | 0), t: Date.now() };
+    if (me.state === "bye") a.devs.delete(dev); else a.devs.set(dev, me);
+    const rep = String(b.report || "").replace(/[^\w .=()+-]/g, "").slice(0, 200), gap = +(/gap=(\d+)/.exec(rep) || [])[1] || 0;
+    if (rep && (!old || old.state !== me.state || old.sent !== me.sent || gap >= 10)) console.log(`${new Date().toLocaleTimeString("en-GB")} camera app: ${me.state} sent=${me.sent} queue=${me.queue} ${rep}`);      // to see from here when a phone holds the app back
+    if (!old || ["state", "queue", "sent"].some(k => old[k] !== me[k])) tellApps(room, a);
+    json(res, { booth: !!rooms.get(room)?.booth, camera: a.camera, ended: a.ended.has(session), got: (Array.isArray(b.ask) ? b.ask : []).slice(0, 200).filter(id => a.got.has(id)), kept: (Array.isArray(b.ask) ? b.ask : []).slice(0, 200).filter(id => a.kept.has(id)) });
+  });
 }
 
 // ---------- photo sharing: each photo gets a long random link (that link IS the password) ----------
@@ -295,12 +342,16 @@ function handleStats(req, res) {                                       // booth 
 
 // ---------- static files ----------
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css", ".json": "application/json",
-  ".png": "image/png", ".wasm": "application/wasm", ".task": "text/plain", ".onnx": "text/plain", ".weights": "text/plain", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".mp3": "audio/mpeg", ".md": "text/plain; charset=utf-8" };
+  ".png": "image/png", ".wasm": "application/wasm", ".task": "text/plain", ".onnx": "text/plain", ".weights": "text/plain", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".mp3": "audio/mpeg", ".apk": "application/vnd.android.package-archive", ".md": "text/plain; charset=utf-8" };
 
-function handler(req, res) {
+function handler(req, res) {                                          // a broken link from anyone on the Wi-Fi must not stop the booth
+  try { route(req, res); } catch (e) { console.warn("bad request:", e.message); if (!res.headersSent) res.writeHead(400, { "Content-Type": "text/plain" }); res.end("bad request"); }
+}
+function route(req, res) {
   const url = new URL(req.url, "http://x");
   const parts = url.pathname.split("/").filter(Boolean);
   if (parts[0] === "snap" && (parts.length === 2 || parts.length === 3)) return handleSnap(req, res, parts[1], parts[2]);
+  if (parts[0] === "app" && parts.length === 3 && (parts[2] === "poll" || parts[2] === "booth")) return handleApp(req, res, parts[1], parts[2]);
   if (parts[0] === "sig" && parts.length === 3) return handleSignal(req, res, parts[1], parts[2]);
   if (parts[0] === "photo" && (parts.length === 2 || parts.length === 3)) {
     if (TOKEN_RE.test(parts[1]) && (parts.length === 2 || parts[2] === "thumb" || parts[2] === "faces")) return handlePhoto(req, res, parts[1], parts[2]);
@@ -316,7 +367,7 @@ function handler(req, res) {
   if (url.pathname === "/info") {
     if (url.searchParams.has("refresh")) checkNetwork(true);
     res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    return res.end(JSON.stringify({ ip: IP, online: lanAddresses().some(a => !a.address.startsWith("169.254.")), httpsPort: HTTPS_PORT, httpPort: HTTP_PORT }));
+    return res.end(JSON.stringify({ ip: IP, online: lanAddresses().some(a => !a.address.startsWith("169.254.")), httpsPort: HTTPS_PORT, httpPort: HTTP_PORT, certFp: certFp(), app: fs.existsSync(path.join(ROOT, "app", "booth-camera.apk")) }));
   }
   let rel = decodeURIComponent(url.pathname); if (rel.endsWith("/")) rel += "index.html";
   const file = path.normalize(path.join(ROOT, rel));

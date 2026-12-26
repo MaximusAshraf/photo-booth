@@ -276,6 +276,7 @@ async function nextLens() {                                // cycle through the 
   $("lens").disabled = false;
 }
 function noteFacing() {
+  photoBad = 0;                                            // another camera: give its photos a fresh try
   const st = stream.getVideoTracks()[0].getSettings(); facing = st.facingMode || facing; $("pv").style.transform = facing === "user" ? "scaleX(-1)" : "";
   $("dims").textContent = st.width && st.height ? `${st.width}×${st.height}${st.width > st.height ? " — أفقي! لفّ الموبايل بالطول" : " — طولي ✓"}` : "";
 }
@@ -284,7 +285,7 @@ async function lockScreen() { try { wake = await navigator.wakeLock?.request("sc
 // Android pauses or kills the camera when the screen dims, the page is hidden, or another app takes it: bring it back by itself
 let recovering = false;
 async function recoverCamera(why) {
-  if (!stream || recovering) return;
+  if (!stream || recovering || grabbing) return;                          // taking a photo pauses the video for a moment on some phones
   const t = stream.getVideoTracks()[0];
   if (t && t.readyState === "live" && !t.muted) return;
   recovering = true; setSt("الكاميرا وقفت (" + why + ") — برجّعها…", "bad");
@@ -296,7 +297,7 @@ function watchTrack() {
   const t = stream?.getVideoTracks()[0]; if (!t) return;
   t.onended = () => setTimeout(() => recoverCamera("اتقفلت"), 400);
   t.onunmute = () => { if (ready) setSt("✓ متصل — دوس 📸 صوّر", "ok"); };
-  t.onmute = () => setSt("الكاميرا واقفة مؤقتًا… سيب الشاشة شغّالة", "bad");
+  t.onmute = () => grabbing || setSt("الكاميرا واقفة مؤقتًا… سيب الشاشة شغّالة", "bad");
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && stream) { lockScreen(); recoverCamera("الصفحة كانت مخفية"); } });
 setInterval(() => { if (stream && document.visibilityState === "visible") recoverCamera("وقفت"); }, 4000);
@@ -409,13 +410,87 @@ $("lbDel").onclick = () => {
 $("toNative").onclick = () => showTab("native");
 $("toNative").style.display = room && !P2P ? "" : "none";
 
+// ---- the photo itself: the booth asks for it ("grab") at the moment of the shot. Android: a real photo from the sensor (takePhoto). Elsewhere: a frame straight
+// from this camera, which at least never went through the compressed live video. The live video is only the preview. ----
+let grabbing = 0, photoBad = 0, grabChain = Promise.resolve(), photoSet = { track: null, opt: null };
+const canPhoto = () => photoBad < 2 && typeof ImageCapture !== "undefined" && !!ImageCapture.prototype.takePhoto;
+const inTime = (p, ms) => new Promise((ok, no) => { const t = setTimeout(() => no(Object.assign(new Error("timeout"), { slow: true })), ms); p.then(v => { clearTimeout(t); ok(v); }, e => { clearTimeout(t); no(e); }); });
+async function photoOptions(track) {                                     // the biggest photo the camera gives, up to 12 MP (bigger ones only take longer)
+  if (photoSet.track === track) return photoSet.opt;
+  const opt = {};
+  try {
+    const c = await inTime(new ImageCapture(track).getPhotoCapabilities(), 2500), w = c.imageWidth?.max, h = c.imageHeight?.max;
+    if (w && h) { const k = Math.min(1, 4032 / Math.max(w, h)); opt.imageWidth = Math.round(w * k); opt.imageHeight = Math.round(h * k); }
+    if (c.fillLightMode?.includes("off")) opt.fillLightMode = "off";
+  } catch (e) { console.warn("photo options", e); }
+  photoSet = { track, opt }; return opt;
+}
+function sideways(pic, frame) {                                          // some phones save the photo lying on its side: compare it with the live frame. -> degrees to turn it (0 = it is upright)
+  const N = 24, look = (src, deg) => {
+    const c = document.createElement("canvas"); c.width = c.height = N; const x = c.getContext("2d", { willReadFrequently: true }), s = Math.min(src.width, src.height);
+    x.translate(N / 2, N / 2); x.rotate(deg * Math.PI / 180); x.imageSmoothingQuality = "high"; x.drawImage(src, (src.width - s) / 2, (src.height - s) / 2, s, s, -N / 2, -N / 2, N, N);
+    const d = x.getImageData(0, 0, N, N).data, g = []; for (let i = 0; i < d.length; i += 4) g.push(d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11);
+    const m = g.reduce((a, v) => a + v, 0) / g.length, sd = Math.sqrt(g.reduce((a, v) => a + (v - m) ** 2, 0)) || 1; return g.map(v => (v - m) / sd);
+  };
+  const f = look(frame, 0), like = deg => look(pic, deg).reduce((a, v, i) => a + v * f[i], 0), up = like(0), a = like(90), b = like(270);
+  return Math.max(a, b) > up + 0.15 ? (a > b ? 90 : 270) : 0;
+}
+const jpg = (c, q) => new Promise(r => c.toBlob(r, "image/jpeg", q));
+async function sensorPhoto(track, frame) {                               // -> JPEG, or null when the plain frame is the better choice
+  const ic = new ImageCapture(track), opt = await photoOptions(track); let raw;
+  try { raw = await inTime(ic.takePhoto(opt), 5000); }
+  catch (e) { if (e.slow || !Object.keys(opt).length) throw e; photoSet = { track, opt: {} }; raw = await inTime(ic.takePhoto(), 5000); }     // this camera refuses the size: its own default
+  shutterDone();
+  const b = await createImageBitmap(raw, { imageOrientation: "from-image" });
+  if (b.width * b.height <= frame.width * frame.height) { photoBad = 9; b.close(); return null; }
+  const turn = (b.width > b.height) !== (frame.width > frame.height) ? sideways(b, frame) : 0;
+  const k = Math.min(1, 3200 / Math.max(b.width, b.height)), w = Math.round(b.width * k), h = Math.round(b.height * k), c = document.createElement("canvas"); c.width = turn ? h : w; c.height = turn ? w : h;
+  const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.translate(c.width / 2, c.height / 2); x.rotate(turn * Math.PI / 180); x.drawImage(b, -w / 2, -h / 2, w, h); b.close();
+  photoBad = 0; return jpg(c, 0.92);
+}
+let shutterDone = () => {};
+async function sendStill(id) {
+  const v = $("pv"), track = stream?.getVideoTracks()[0]; let told = false;
+  shutterDone = () => { if (told) return; told = true; $("cnt").textContent = ""; flash(); buzz(); setSt("✓ اتصورت! 🎉", "ok"); send({ type: "grabbed", id }); shootBusy(false); };
+  try {
+    const f = document.createElement("canvas"); f.width = v.videoWidth || 1; f.height = v.videoHeight || 1; f.getContext("2d").drawImage(v, 0, 0);      // this very moment, straight from this camera
+    let out = null;
+    for (let n = 0; n < 2 && !out && canPhoto(); n++) { try { out = await sensorPhoto(track, f); } catch (e) { photoBad += e.slow ? 2 : 1; console.warn("takePhoto", e); } }
+    shutterDone();
+    out ||= await jpg(f, 0.95); if (out) upload(id, out);
+  } finally { shutterDone(); }
+}
+const ups = new Map();                                                    // id -> photo the booth has not confirmed yet: sent again until it says "got"
+const upsText = () => { if (ups.size && ready) setSt(`⬆️ ${ups.size === 1 ? "الصورة بتترفع" : ups.size + " صور بتترفع"}…`, "ok"); };
+async function upload(id, jpeg) {
+  ups.set(id, jpeg); const body = new Blob([jpeg, "PBGRAB:" + id]);       // the tag after the JPEG tells the booth which shot it answers
+  for (let wait = 1000; ups.has(id); wait = Math.min(wait * 1.6, 15000)) {
+    try {
+      upsText();
+      const r = await inTime(fetch(`/snap/${room}`, { method: "POST", body, headers: { "x-slot": slotN } }), 45000);
+      if (r.ok && (await r.json()).delivered) for (let k = 0; k < 40 && ups.has(id); k++) await new Promise(r => setTimeout(r, 200));      // the booth answers within a moment
+    } catch (e) { console.warn("upload", e); }
+    if (!ups.has(id)) break;
+    setSt("⚠️ الصورة لسه ما وصلتش — بعيد رفعها…", "bad"); await new Promise(r => setTimeout(r, wait));
+  }
+}
+addEventListener("beforeunload", e => { if (ups.size) e.preventDefault(); });
+const grabbed = new Set();
+function grab(id) {                                                       // one at a time: a camera cannot take two photos at once
+  send({ type: "grabbing", id }); if (grabbed.has(id)) return; grabbed.add(id);
+  grabbing++; setSt("✋ اثبتوا…", "ok");
+  grabChain = grabChain.then(() => sendStill(id)).catch(e => console.warn("still", e)).finally(() => { grabbing--; });
+}
 function onBoothMsg(m) {
+  if (m.type === "grab") { grab(m.id); return; }
+  if (m.type === "got") { ups.delete(m.id); if (!ups.size && !grabbing) setSt("✓ الصورة وصلت للـ booth", "ok"); return; }
   if (m.type === "photo") { if (!mine.some(x => x.id === m.id)) mine.unshift({ id: m.id, token: m.token }); paintMine(); return; }
   if (m.type === "mine") { mine = m.list || []; paintMine(); return; }
   if (m.type === "gone") { mine = mine.filter(x => x.id !== m.id); paintMine(); return; }
   if (m.type === "zoom") { setZoom(m.value); return; }
   if (m.type === "state") { splitNow = m.split || "1"; if (!cdInit) { cdInit = true; if ((m.count !== false) !== cdOn) send({ type: "countdown", on: cdOn }); } else cdOn = m.count !== false; takeState(m); paintMode(); paintGuide(); return; }
   if (m.type === "count") { $("cnt").textContent = m.n; setSt("📸 جاهز… " + m.n, "ok"); }
+  else if (m.type === "shot" && grabbing) return;                          // the photo is still being taken: sendStill() says so when it is done
   else if (m.type === "shot") { $("cnt").textContent = ""; flash(); setSt("✓ اتصورت! 🎉", "ok"); buzz(); shootBusy(false); }
   else if (m.type === "busy") { setSt("⚠️ " + (m.why || "الـ booth مش جاهز"), "bad"); shootBusy(false); }
 }
@@ -507,6 +582,7 @@ async function start() {
   try { stream = await getStream(); }
   catch (e) { setSt("مقدرتش أفتح الكاميرا: " + (e.message || e.name), "bad"); $("go").disabled = false; return; }
   noteFacing(); watchTrack();
+  if (canPhoto() && !P2P) photoOptions(stream.getVideoTracks()[0]);        // ask now, so the first photo does not wait for it
   $("pv").srcObject = stream; $("over").style.display = "none"; paintGuide(); $("flip").disabled = false; refreshLensBtn();
   lockScreen();
   if (P2P) connectP2P().catch(e => { console.error(e); setSt("حصل خطأ في الربط: " + (e.message || e), "bad"); });
@@ -588,7 +664,7 @@ async function offer() {
   stream.getTracks().forEach(t => peer.addTrack(t, stream));
   peer.onicecandidate = e => { if (e.candidate && live()) post({ type: "ice", sid: my, candidate: e.candidate }); };
   peer.onconnectionstatechange = () => onState(peer, live);
-  await post({ type: "hello", facing }); reportCaps(); if (!live()) return;
+  await post({ type: "hello", facing, still: true }); reportCaps(); if (!live()) return;
   const o = await peer.createOffer(); if (!live()) return;
   await peer.setLocalDescription(o); if (!live()) return;
   await post({ type: "offer", sid: my, sdp: peer.localDescription });
@@ -599,7 +675,7 @@ async function offer() {
 $("pv").addEventListener("resize", () => {
   const w = $("pv").videoWidth, h = $("pv").videoHeight; if (!w) return;
   $("dims").textContent = `${w}×${h}${w > h ? " — أفقي! لفّ الموبايل بالطول" : " — طولي ✓"}`;
-  send({ type: "hello", facing, landscape: w > h });
+  send({ type: "hello", facing, landscape: w > h, still: !P2P });
 });
 async function swapStream(prevFacing, prevLens) {                                // open the new camera AFTER releasing the old one (many Android phones cannot hold two cameras), then hand it to the live connection
   const old = stream;
@@ -616,7 +692,7 @@ async function swapStream(prevFacing, prevLens) {                               
   $("pv").srcObject = stream; reportCaps();
   const sender = pc?.getSenders().find(s => s.track?.kind === "video");
   if (sender) await sender.replaceTrack(stream.getVideoTracks()[0]);
-  send({ type: "hello", facing }); refreshLensBtn();
+  send({ type: "hello", facing, still: !P2P }); refreshLensBtn();
 }
 async function flip() {
   $("flip").disabled = true;
