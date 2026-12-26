@@ -563,6 +563,7 @@ function rrect(x, X, Y, w, h, r) {
 let prefs = { colorFrom: "config", hideLeft: false, hideRight: false, useFrame: true, camId: "", mirrorBy: {}, phoneZoom: null, fitBy: {}, outScale: "auto", phoneStill: true, collageLogo: true, heroSize: "2x2", collageAR: "auto" };
 const promoIds = new Set(); let promoStyle = "beside";            // photos picked for the find page (token ids)
 try { Object.assign(prefs, JSON.parse(localStorage.getItem("booth.prefs") || "{}")); } catch {}
+let boardLoaded = false;                                     // true once the saved photos are back after opening the page: until then an empty board does not mean they were deleted
 const savePrefs = () => { try { localStorage.setItem("booth.prefs", JSON.stringify(prefs)); } catch {} };
 
 function dominantColor(img) {                       // most common saturated colour of a logo, darkened so white text stays readable
@@ -2207,7 +2208,7 @@ async function makeTreeCollage() {
   const bottom = H2 * 0.915, top = bottom - nR * SY, star = Math.min(W2, H2) * 0.075;
   const fine = boardShot?.layers ? 2 : 1, pine = pineSprite(cw * 1.05 * fine, rnd);       // the video looks at the branches from close up
   const sheetOf = () => { const el = document.createElement("canvas"); el.width = W2; el.height = H2; return el; };
-  const video = boardShot?.layers ? Object.assign(boardShot, { items: [], star: sheetOf(), branches: [], sprite: pine, starAt: [mid, top - star * 0.95], tiers: nR }) : null;
+  const video = boardShot?.layers ? Object.assign(boardShot, { items: [], branches: [], sprite: pine, starAt: [mid, top - star * 0.95], starR: star, tiers: nR }) : null;
   const deco = (ax, ay, draw) => video ? video.items.push({ x: ax, y: ay, draw }) : draw(x);     // pot and lights: the video pops each one in by itself
   let row = 0;
   const branch = (px, py, dir, ang, k = 1) => {
@@ -2226,7 +2227,7 @@ async function makeTreeCollage() {
   const pw = Math.min(cw * 1.5, W2 * 0.14), ph = Math.min((H2 - bottom) * 0.6, pw * 0.4);
   deco(mid, bottom + ph * 0.75, g => { const gold = g.createLinearGradient(mid - pw / 2, 0, mid + pw / 2, 0); gold.addColorStop(0, "#9a6a0e"); gold.addColorStop(0.5, "#f2c14e"); gold.addColorStop(1, "#9a6a0e");
     g.fillStyle = gold; g.beginPath(); g.moveTo(mid - pw / 2, bottom + ph * 0.25); g.lineTo(mid + pw / 2, bottom + ph * 0.25); g.lineTo(mid + pw * 0.34, bottom + ph * 1.25); g.lineTo(mid - pw * 0.34, bottom + ph * 1.25); g.closePath(); g.fill(); });
-  drawStar(video ? video.star.getContext("2d") : x, mid, top - star * 0.95, star);
+  if (!video) drawStar(x, mid, top - star * 0.95, star);
   // the photos, each one inside the frame the booth is using now; without a frame: the saved card itself
   const framed = prefs.useFrame && frameInfo?.win, k0 = cw / W, fx = (40 + AX) / (W + 80), fy = (40 + AY) / (H + 80), fw = AW / (W + 80), fh = AH / (H + 80);
   let idx = 0;
@@ -2238,7 +2239,7 @@ async function makeTreeCollage() {
       const img = pics[k], px = mid + count * SX / 2 - (k + 1) * SX + (SX - cw) / 2;      // right-to-left
       let g = x, ox = px, oy = y;
       if (boardShot) {                                        // board tile: each card is its own piece, so it can glide to a new place
-        const el = document.createElement("canvas"); const q = video ? Math.max(1, Math.min(640, cw * 3) / cw) : 1;      // the video looks at the cards from close up
+        const el = document.createElement("canvas"); const q = video ? Math.max(1, Math.min(640, cw * (r < 4 ? 5 : 3)) / cw) : 1;      // the video looks at the cards from close up (closest at the top of the tree)
         el.width = Math.round(cw * q); el.height = Math.round(ch * q); g = el.getContext("2d"); g.scale(q, q); ox = oy = 0;
         (boardShot.rects ||= []).push({ id: list[idx - count + k].id, x: px, y, w: cw, h: ch, el });
       }
@@ -2310,14 +2311,21 @@ async function treeAnimation() {                          // -> { canvas, length
   const W = shot.canvas.width, H = shot.canvas.height, canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
   const x = canvas.getContext("2d"), rnd = mkRnd(11);
   const tiers = new Map(); for (const r of [...shot.rects].reverse()) tiers.set(r.y, [...(tiers.get(r.y) || []), r]);
-  const cards = [...tiers.values()].flatMap((row, i) => i % 2 ? row.reverse() : row);      // bottom of the tree first, the top last; every other tier goes back the other way, so the camera glides instead of jumping
+  const cards = [...tiers.values()].flatMap((row, i) => i % 2 ? row.reverse() : row).filter(r => r !== shot.rects[0]).concat(shot.rects[0]);      // bottom of the tree first, the top last; every other tier goes back the other way, so the camera glides instead of jumping
   // the photos fly in one after the other, with the camera a little closer to the places being filled
   const N = cards.length, { w: cw, h: ch } = cards[0], Z = Math.max(1, Math.min(1.7, H * 0.45 / ch), Math.min(2.4, H * 0.17 / ch));      // Z: how close the camera gets (closer on a tree of many small photos)
-  const start = 0.4, step = Math.max(Math.min(0.28, 60 / N), Math.min(0.45, 32 / N)), FLY = 0.8, land = cards.map((_, i) => start + i * step + FLY), built = land[N - 1], wide = built + 0.8;      // wide: the whole tree is in view again
+  const start = 0.4, step = Math.max(Math.min(0.28, 60 / N), Math.min(0.45, 32 / N)), FLY = 0.8, SLOW = 2;
+  // the last photo, at the top, comes by itself and slowly: it starts when the one before it is in its place
+  const fly = cards.map((_, i) => i === N - 1 ? SLOW : FLY), land = cards.map((_, i) => start + i * step + FLY); land[N - 1] = (N > 1 ? land[N - 2] : start) + SLOW;
+  const built = land[N - 1], calm = built - SLOW - 0.6;
+  // the ending always shows the 3 highest rows and a little of the next one, under the whole star (SKY: the room above the tree for it and its sparkles)
+  const rowsY = [...new Set(shot.rects.map(r => r.y))].sort((a, b) => a - b), seen = Math.min(3, rowsY.length), SKY = 0.42 * Math.min(W, H);
+  const seenW = Math.max(...rowsY.slice(0, seen).map(y => shot.rects.filter(r => r.y === y).length)) * cw, room = Math.min((H * 0.98 - SKY) / (rowsY[seen - 1] + ch * 1.35 - rowsY[0]), W * 0.9 / seenW);
+  const away = built + 2.5, ZT = Math.max(1, Math.min(room, Z * 1.8));      // calm: the camera starts to move there; away: it moves back to the whole tree; ZT: how close it gets
   const from = cards.map(() => { const side = Math.floor(rnd() * 3); return side === 0 ? [-0.25 * W, rnd() * H * 0.8] : side === 1 ? [1.25 * W, rnd() * H * 0.8] : [rnd() * W, -0.25 * H]; });
-  const near = cards.map(r => { const el = document.createElement("canvas"), q = Math.min(1, cw * Z / r.el.width); el.width = Math.round(r.el.width * q); el.height = Math.round(r.el.height * q); const g = el.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(r.el, 0, 0, el.width, el.height); return el; });      // the size it has on the tree
+  const near = cards.map(r => { const el = document.createElement("canvas"), q = Math.min(1, cw * (cards.indexOf(r) < N - 14 ? Z : Math.max(Z, ZT)) / r.el.width); el.width = Math.round(r.el.width * q); el.height = Math.round(r.el.height * q); const g = el.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(r.el, 0, 0, el.width, el.height); return el; });      // the size it has on the tree
   // after the tree: the greeting piece by piece, the new year turns over, and the logo comes last
-  const starAt = wide + 0.1; let at = starAt + 1; const when = new Map();
+  const starAt = built + 0.15; let at = away + 1.3; const when = new Map();
   for (const l of shot.layers) { if (l.kind === "year" || l.kind === "logo") continue; when.set(l, at); at += l.kind === "oldYear" ? 0 : 0.6; }
   const yearAt = at + 0.9, logoAt = yearAt + 1.1, length = logoAt + 4;
   const landed = (ax, ay) => {                              // when the photo nearest to this spot reaches its place
@@ -2326,12 +2334,14 @@ async function treeAnimation() {                          // -> { canvas, length
     return land[best];
   };
   const smooth = t => t * t * (3 - 2 * t);
+  const starSize = z => Math.min(shot.starR, Math.min(W, H) * 0.13 / z), starTop = shot.starAt[1] + shot.starR * 0.95;      // close up it stays in proportion to the photo under it; starTop: the top of the tree, where it stands
   const camera = t => {                                     // -> zoom and the point in the middle: follows the places being filled (sideways only half the way: a calm camera keeps the photos readable), then moves back
-    const k = smooth(clamp01((t - start) / 1.2)) * (1 - smooth(clamp01((t - built + 0.3) / 1.3))), z = 1 + (Z - 1) * k;
+    const k = smooth(clamp01((t - start) / 1.2)) * (1 - smooth(clamp01((t - away) / 1.6))), top = smooth(clamp01((t - calm) / (built - 0.5 - calm))), z = 1 + (Z + (ZT - Z) * top - 1) * k;
     const at = Math.max(land[0], Math.min(built, t + FLY / 2)); let sum = 0, cx = 0, cy = 0;
     cards.forEach((r, i) => { const g = Math.exp(-(((at - land[i]) / 1.1) ** 2)); sum += g; cx += g * (r.x + cw / 2); cy += g * (r.y + ch / 2); });
     const hold = (v, size) => Math.max(size / 2 / z, Math.min(size - size / 2 / z, v));                // never past the edge of the picture
-    return { z, cx: hold(W / 2 + (cx / sum - W / 2) * 0.55, W), cy: hold(cy / sum, H) };
+    const aim = starTop + (H / 2 - SKY) / z;
+    return { z, cx: hold(W / 2 + (cx / sum - W / 2) * 0.55 * (1 - top), W), cy: hold(cy / sum + (aim - cy / sum) * top, H) };
   };
   const sprigs = shot.branches.map(b => ({ ...b, at: landed(b.px, b.py) })), items = shot.items.map(o => ({ ...o, at: landed(o.x, o.y) }));
   const card = (i, px, py, k, turn) => {
@@ -2341,6 +2351,7 @@ async function treeAnimation() {                          // -> { canvas, length
   const sheet = (l, alpha, k, dy = 0) => {                    // one see-through sheet, scaled around the middle of what is drawn on it
     if (alpha <= 0) return; x.save(); x.globalAlpha = Math.min(1, alpha); x.translate(l.cx, l.cy + dy); x.scale(k, k); x.drawImage(l.el, -l.cx, -l.cy); x.restore();
   };
+  const sparks = Array.from({ length: 46 }, (_, i) => ({ turn: i / 46 * Math.PI * 2 + rnd() * 0.3, far: Math.min(W, H) * (0.1 + 0.3 * rnd()), size: Math.min(W, H) * (0.009 + 0.017 * rnd()), color: ["#ffe9a0", "#ffd34d", "#fff8df"][i % 3] }));
   const draw = t => {
     const cam = camera(t);
     x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.imageSmoothingQuality = "medium";
@@ -2353,18 +2364,26 @@ async function treeAnimation() {                          // -> { canvas, length
     }
     for (const o of items) {                                    // ... and then its lights pop in
       const p = clamp01((t - o.at - 0.2) / 0.5); if (p <= 0) continue;
-      const k = easeBack(p); x.save(); x.translate(o.x, o.y); x.scale(k, k); x.translate(-o.x, -o.y); o.draw(x); x.restore();
+      const wave = o === items[0] ? 0 : clamp01((t - away - 0.2 - (o.y - shot.starAt[1]) / H * 1.3) / 0.6);         // once the star is on, a wave of light runs down the tree (not the pot)
+      const k = easeBack(p) * (1 + 1.3 * Math.sin(Math.PI * wave)); x.save(); x.translate(o.x, o.y); x.scale(k, k); x.translate(-o.x, -o.y); o.draw(x); x.restore();
     }
     const flying = [];
-    cards.forEach((r, i) => { const p = (t - land[i]) / FLY + 1; if (p >= 1) card(i, r.x + cw / 2, r.y + ch / 2, 1, 0); else if (p > 0) flying.push([i, p]); });
+    cards.forEach((r, i) => { const p = (t - land[i]) / fly[i] + 1; if (p >= 1) card(i, r.x + cw / 2, r.y + ch / 2, 1, 0); else if (p > 0) flying.push([i, p]); });
     x.setTransform(1, 0, 0, 1, 0, 0);                           // they start outside the screen, wherever the camera is
     for (const [i, p] of flying) {
-      const r = cards[i], e = easeOut(p), hx = W / 2 + (r.x + cw / 2 - cam.cx) * cam.z, hy = H / 2 + (r.y + ch / 2 - cam.cy) * cam.z;      // its place on the tree, as the camera sees it now
+      const r = cards[i], e = i === N - 1 ? 1 - (1 - p) ** 2.2 : easeOut(p), hx = W / 2 + (r.x + cw / 2 - cam.cx) * cam.z, hy = H / 2 + (r.y + ch / 2 - cam.cy) * cam.z;      // its place on the tree, as the camera sees it now
       card(i, from[i][0] + (hx - from[i][0]) * e, from[i][1] + (hy - from[i][1]) * e, cam.z * (2 - e), (i % 2 ? 1 : -1) * 0.5 * (1 - e));
     }
     x.setTransform(cam.z, 0, 0, cam.z, W / 2 - cam.cx * cam.z, H / 2 - cam.cy * cam.z);
     const crown = clamp01((t - starAt) / 0.8);                 // the star comes last on the tree
-    if (crown > 0) sheet({ el: shot.star, cx: shot.starAt[0], cy: shot.starAt[1] }, crown * 2, Math.max(0.05, easeBack(crown)));
+    const sr = starSize(cam.z), sy = starTop - sr * 0.95;
+    if (crown > 0) { x.save(); x.globalAlpha = Math.min(1, crown * 2); x.translate(shot.starAt[0], sy); const k = Math.max(0.05, easeBack(crown)); x.scale(k, k); drawStar(x, 0, 0, sr); x.restore(); }
+    const burst = (t - starAt - 0.15) / 2.2;                   // ... with a burst of gold sparkles
+    if (burst > 0 && burst < 1) for (const s of sparks) {
+      const f = sr / shot.starR, d = easeOut(burst) * s.far * f, size = s.size * f * (1 - burst) * (0.75 + 0.25 * Math.sin(t * 14 + s.turn * 9)); if (size <= 0) continue;
+      x.save(); x.translate(shot.starAt[0] + Math.cos(s.turn) * d, sy + Math.sin(s.turn) * d + burst * burst * H * 0.07 * f); x.rotate(s.turn + t); x.globalAlpha = Math.min(1, (1 - burst) * 1.6); x.fillStyle = s.color;
+      x.beginPath(); for (let i = 0; i < 8; i++) { const q = i % 2 ? size * 0.28 : size; x.lineTo(Math.cos(i * Math.PI / 4) * q, Math.sin(i * Math.PI / 4) * q); } x.fill(); x.restore();
+    }
     const turn = clamp01((t - yearAt) / 0.8);
     for (const l of shot.layers) {
       if (l.kind === "year") { if (turn > 0) sheet(l, turn * 2, 0.3 + 0.7 * easeBack(turn)); continue; }
@@ -2518,7 +2537,7 @@ async function defaultSong(ac) {                            // the included song
       if (mine !== job) return;
       url = URL.createObjectURL(new Blob(chunks, { type: type || "video/webm" }));
       const v = document.createElement("video"); v.src = url; v.controls = true; v.playsInline = true; $("vidView").replaceChildren(v);
-      $("vidSave").style.display = ""; note(ext !== "mp4" ? "✅ الفيديو جاهز (webm)" : ac && !type.includes("mp4a") ? "✅ الفيديو جاهز — الصوت Opus؛ لو مشتغلش في مكان سجّله من Chrome أو Safari" : "✅ الفيديو جاهز");
+      $("vidSave").style.display = ""; note(ext !== "mp4" ? "✅ الفيديو جاهز (webm)" : "✅ الفيديو جاهز");
     } catch (e) { console.error(e); note("حصل خطأ في الفيديو"); }
     finally { ac?.close(); if (mine === job) $("vidGo").disabled = false; }
   };
@@ -2580,7 +2599,7 @@ function showOnTile(c, rects, ids, k) {   // the new background fades in; tree c
   tileIds = new Set(ids);
 }
 function updateBoardCollage() {
-  if (!cp().length && (boardUrl || prefs.treeTop?.length)) forgetCollages();
+  if (boardLoaded && !cp().length && (boardUrl || prefs.treeTop?.length)) forgetCollages();
   placeBoardTile(); clearTimeout(boardTimer);
   const id = prefs.boardCollage; if (!LAYOUTS.some(l => l.id === id) || !cp().length) return;
   boardTimer = setTimeout(() => {
@@ -2775,7 +2794,7 @@ $("pickDir").onclick = async () => {
     if (hasPicker) { dirHandle = (await idb("kv", "readonly", s => s.get("dir"))) || null; if (dirHandle) $("dirName").textContent = "📁 " + dirHandle.name; }
     const recs = (await dbAll()).sort((a, b) => a.ts - b.ts);
     for (const r of recs) photos.push({ id: r.id, ts: r.ts, url: URL.createObjectURL(r.blob), token: r.token, indexed: r.indexed, faceCount: r.faceCount, by: r.by, app: r.app });
-    sel = photos.length - 1; render(); indexAll();
+    boardLoaded = true; sel = photos.length - 1; render(); indexAll();
     if (recs.length) setStatus(`رجّعت ${recs.length} صورة محفوظة`);
   } catch (e) { console.warn("storage unavailable", e); }
 })();
