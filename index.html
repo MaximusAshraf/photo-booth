@@ -210,6 +210,7 @@
   <button id="quickBtn">⚡ إعداد سريع</button>
   <button id="settingsBtn">⚙️ الأوامر والإعدادات</button>
   <button id="findBtn" class="primary">🔎 لاقي صورك (QR)</button>
+  <button id="qrTog" title="يعرض كود لاقي صورك مكان الكاميرا على الشاشة. دوس تاني عشان ترجع الكاميرا">🔳 اعرض الـ QR</button>
   <span id="appBar"><span id="appTxt"></span><button id="appEnd" title="التطبيق على الموبايل يرفع الباقي ويقفل لوحده">⏹ إنهاء التصوير</button></span>
   <span id="loadMsg" style="color:var(--mut);font-size:14px"></span>
   <span class="spacer"></span>
@@ -811,13 +812,13 @@ function drawCells(ctx) {
   });
 }
 
-// No camera on the big screen (not started yet, or it was unplugged): the empty frame shows the "find your photos" QR for people to scan. Screen only, never on a saved card.
-let lan = null, camGone = false, idleQR = { url: "", qr: null };
+// No camera on the big screen (not started yet, or it was unplugged), or the 🔳 button is on: the frame shows the "find your photos" QR for people to scan. Screen only, never on a saved card.
+let lan = null, camGone = false, qrShow = false, idleQR = { url: "", qr: null };
 function drawIdleQR(ctx) {
   const url = findUrl(); if (!url) return;
   if (idleQR.url !== url) { try { const qr = qrcode(0, "M"); qr.addData(url); qr.make(); idleQR = { url, qr }; } catch { return; } }
-  const n = idleQR.qr.getModuleCount(), q = Math.min(AW * 0.72, AH * 0.5), m = Math.max(2, Math.floor(q / (n + 6) / 2) * 2), side = m * (n + 6);      // whole screen pixels (the live picture is half size), so the squares stay sharp
-  const f = Math.min(AW / 1000, AH / 1400), cx = AX + AW / 2, tall = 130 * f + side + 210 * f, top = AY + Math.max(20 * f, (AH * 0.9 - tall) / 2), x0 = Math.round((cx - side / 2) / 2) * 2, y0 = Math.round((top + 130 * f) / 2) * 2;      // a little above the middle: frames often have a ribbon over the bottom
+  const n = idleQR.qr.getModuleCount(), logos = !(prefs.useFrame && frameState !== "none"), q = Math.min(AW * (logos ? 0.8 : 0.88), AH * 0.59), m = Math.max(2, Math.floor(q / (n + 6) / 2) * 2), side = m * (n + 6);      // whole screen pixels (the live picture is half size), so the squares stay sharp
+  const f = Math.min(AW / 1000, AH / 1400), cx = AX + AW / 2, tall = 130 * f + side + 210 * f, top = Math.max(AY + Math.max(20 * f, (AH * 0.96 - tall) / 2), logos ? INSET + 265 : 0), x0 = Math.round((cx - side / 2) / 2) * 2, y0 = Math.round((top + 130 * f) / 2) * 2;      // a little above the middle: frames often have a ribbon over the bottom. Without a frame it starts under the two logos
   const line = (t, y, size, weight, color) => { ctx.fillStyle = color; ctx.font = `${weight} ${Math.round(size * f)}px -apple-system, 'SF Arabic', 'Segoe UI', Tahoma, sans-serif`; ctx.fillText(t, cx, y, AW * 0.92); };
   ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.direction = "rtl";
   line("📷 لاقي صورك", top + 50 * f, 92, 800, mix(BRAND, "#000000", 0.25));
@@ -839,7 +840,7 @@ function renderCard(ctx, s, useMask = false) {
   const framed = prefs.useFrame && frameState !== "none";
   if (!framed || frameState === "loading") { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H); }
   if (framed && frameState === "loading") { ctx.restore(); return; }
-  if (ctx === lctx && !still && !shots.length && (camGone || !srcW())) idleCard(ctx);
+  if (ctx === lctx && !still && !shots.length && (camGone || !srcW() || (qrShow && !counting))) idleCard(ctx);      // a countdown brings the camera back, so people see themselves
   else if (multiOn()) {
     ctx.save(); if (!framed) { rrect(ctx, INSET, INSET, W - 2 * INSET, H - 2 * INSET, 22); ctx.clip(); }
     drawCells(ctx); ctx.restore();
@@ -931,6 +932,11 @@ function setCountOn(v) { prefs.countOn = !!v; savePrefs(); syncModeUi(); }
 $("splitBtns").onclick = e => { const b = e.target.closest(".mb"); if (b && !counting) setSplit(b.dataset.k); };
 $("splitSel").onchange = () => setSplit($("splitSel").value);
 $("cdTog").onclick = () => setCountOn(!countOn());
+$("qrTog").onclick = () => {                                // the QR over the running camera; the camera itself keeps running
+  if (!qrShow && !findUrl()) { setStatus("⚠️ الـ QR محتاج اللاب يكون على Wi-Fi"); return; }
+  qrShow = !qrShow; $("qrTog").classList.toggle("primary", qrShow); $("qrTog").textContent = qrShow ? "📷 رجّع الكاميرا" : "🔳 اعرض الـ QR";
+  if (!running) { renderCard(lctx, LIVE_SCALE); setStatus(qrShow ? "🔳 الـ QR هيفضل ظاهر حتى لو شغّلت الكاميرا" : 'اضغط "شغّل الكاميرا"'); }
+};
 $("treeName").value = prefs.treeName ?? CONFIG.collageTitle ?? ""; $("treeName").onchange = () => { prefs.treeName = $("treeName").value.trim(); savePrefs(); };
 const paintPaper = () => document.documentElement.style.setProperty("--paper", backdropColor());
 $("backdropSel").value = BACKDROPS[prefs.backdrop] ? prefs.backdrop : "white"; paintPaper();
@@ -1498,11 +1504,12 @@ function loop() {
   const lm = res.landmarks?.[0];
   if (lm) {
     lastHandSeen = now;
-    drawHand(lm);
+    if (!qrShow || counting) drawHand(lm);
     g = res.gestures?.[0]?.[0]?.categoryName || "";
   }
 
-  if ($("gestOn").checked && !counting && now > cooldownUntil) {
+  if (qrShow && !counting) { okSince = delSince = 0; $("bar").style.width = 0; if (now > cooldownUntil) setStatus("🔳 الـ QR ظاهر — دوس الزرار تاني عشان ترجع الكاميرا"); }      // nobody sees themselves: a hand holding a phone must not shoot or delete
+  else if ($("gestOn").checked && !counting && now > cooldownUntil) {
     // OK -> capture
     if (lm && isOK(lm)) {
       okSince ||= now;
